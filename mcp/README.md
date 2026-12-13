@@ -1,9 +1,8 @@
 # omicstat MCP thin shell
 
-A FastMCP stdio server that exposes the omicstat R engines (the modules listed
-in the router `skills/omicstat/SKILL.md` section 1 -- currently the environment
-self-test `omicstat-selftest`) as **six generic tools plus three document
-resources**. Statistical estimators and routing stay in the module SKILL.md/R
+A FastMCP stdio server that exposes the omicstat engines (the modules listed in
+the generated registry `skills/omicstat/registry.json`) as **six generic tools
+plus three document resources**. Statistical estimators and routing stay in the module SKILL.md/R
 files. The shell also finalizes versioned publication contracts, provenance and
 rule-based review without re-estimating results.
 
@@ -228,10 +227,11 @@ with missing columns tolerated.
   `parse_args` remains the authority on values.
 - **The `--help` cache is per process.** Restart the server after editing an
   engine's argument parser.
-- **Entry scripts come from the router SKILL.md section 1 table.** Adding a
-  module means adding its row there (S5 install step) and its record in
-  `module_rules_v1.json`. A table with its header row and zero data rows is a
-  valid, empty registry; a router file without the table is refused.
+- **Entry scripts come from `skills/omicstat/registry.json`**, compiled from every
+  accepted `skills/*/module.json` by `tools/sync_registry.py` (which also rewrites
+  the router SKILL.md table). Adding a module means adding its module.json and
+  running the sync. An empty modules list is a valid registry; a missing or
+  malformed registry is refused.
 - **No composite pipeline tools.** Multi-module `--from-run` recipes stay in the
   router; the shell runs one module per call.
 
@@ -312,9 +312,23 @@ still require human review.
 
 StudyContract byte-binding and common CLI flags: [shared contract guide](../skills/_shared/docs/STUDY_CONTRACT.md). Tools manifest is the six-tool SSOT.
 
+## Kernel layout (`omicstat_core/`)
+
+`server.py` and `publication.py` are facades; the logic lives in the kernel package:
+`spec` (registry + pipeline DAG), `artifacts` (safe walkers, hashing, QC rows),
+`contract` (StudyContract: clinical and omics-native profiles), `review` (pure review
+checks), `store` (SQLite WAL run store; legacy `_registry/<run_id>.json` records are
+imported and still exported), `envelope` (manifest scanners and budget), `runner`
+(path guard, engine execution, cancellation, time budget) and `lifecycle` (exit on
+stdin EOF, SIGHUP/SIGTERM, parent death, or `OMICSTAT_MCP_IDLE_TIMEOUT_S` idle seconds,
+default 14400, 0 disables). A run never exceeds `OMICSTAT_RUN_TIMEOUT_S` plus the
+300-second post-run budget; a timed-out or cancelled container is stopped by ID.
+
 ## Per-module image (`lane_image`)
 
-`module.json` may carry an optional `lane_image` (an `omicstat-...:tag` image name).
+`module.json` may carry an optional `lane_image` (an `omicstat-...:tag` image name)
+only when the module needs a non-default image; repeating the lane default is refused
+by `tools/sync_registry.py`.
 `omicstat_run` then uses that image for the module instead of the current lane
 image (`env/r-env.json` / `env/py/py-env.json`); without the field nothing changes.
 An operator-set `OMICSTAT_IMAGE` / `OMICSTAT_PY_IMAGE` always wins. This is how a

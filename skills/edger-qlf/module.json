@@ -6,6 +6,7 @@
   "entry": "scripts/run_edger_qlf.R",
   "version": "1.1.0",
   "qc_prefix": "EQ",
+  "primary_package": "edgeR",
   "engine_packages": [
     "edgeR",
     "limma"

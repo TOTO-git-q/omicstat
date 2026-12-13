@@ -6,6 +6,7 @@
   "entry": "scripts/run_singler_annotate.R",
   "version": "1.0.0",
   "qc_prefix": "SA",
+  "primary_package": "SingleR",
   "engine_packages": [
     "SingleR",
     "BiocParallel"

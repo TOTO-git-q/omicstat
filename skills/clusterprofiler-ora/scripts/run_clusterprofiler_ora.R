@@ -20,7 +20,8 @@ SPEC <- os_arg_spec(
     os_flag("outdir", "path", required = TRUE, help = "output directory"),
     os_flag("spec", "path", must_exist = TRUE, help = "replay a resolved spec"),
     os_flag("id-column", "string", default = "feature_id", help = "ID column in input and universe CSV"),
-    os_flag("key-type", "string", default = "ENTREZID", help = "org.Hs.eg.db key type matching both inputs"),
+    os_flag("organism", "enum", default = "human", values = c("human", "mouse"), help = "annotation species: human (org.Hs.eg.db) or mouse (org.Mm.eg.db); also the species checked against a user GMT"),
+    os_flag("key-type", "string", default = "ENTREZID", help = "OrgDb key type of the chosen --organism, matching both inputs"),
     os_flag("database", "enum", default = "GO", values = c("GO", "KEGG", "MSigDB", "Reactome", "custom"), help = "GO (registered) or custom (user-supplied --gene-sets); KEGG, MSigDB and Reactome are not bundled"),
     os_flag("ontology", "enum", default = "BP", values = c("BP", "CC", "MF", "ALL"), help = "GO ontology"),
     os_flag("pool", "enum", values = c("TRUE", "FALSE"), help = "required explicitly with ontology ALL"),
@@ -53,24 +54,25 @@ dir.create(a$outdir, recursive = TRUE, showWarnings = FALSE)
 a$outdir <- normalizePath(a$outdir, winslash = "/")
 elog <- os_engine_log_new(a$outdir)
 
-ref <- if (custom) NULL else os_enrich_registry_go(.suite)
+orgdb <- co_orgdb(a)
+ref <- if (custom) NULL else co_registry_go(.suite, orgdb)
 upstream <- if (!is.null(a[["from-run"]])) read_handoff(a[["from-run"]], expect = list(feature_table = "feature_table")) else NULL
 x <- os_engine_capture(co_input(a, upstream), "input", elog)
-co_validate(x, a)
+co_validate(x, a, orgdb)
 coll <- NULL
 if (custom) {
   # User-supplied collection (CONVENTIONS "User-supplied gene-set collections"):
-  # clusterProfiler here is bound to org.Hs.eg.db, so the analysis species is human.
+  # the analysis species is the one chosen with --organism (human by default).
   coll <- os_user_genesets_check(os_user_genesets_resolve(a), a[["key-type"]], x$universe,
-                                 "the eligible universe", "--key-type", analysis_species = "Homo sapiens")
+                                 "the eligible universe", "--key-type", analysis_species = orgdb$species)
   ref <- list(id = "user_supplied", label = coll$label, user_gene_sets = coll$record)
 }
-r <- os_engine_capture(co_compute(x, a, coll), "compute", elog)
-render <- os_engine_capture(co_render(r, x, a, ref), "render", elog)
+r <- os_engine_capture(co_compute(x, a, orgdb, coll), "compute", elog)
+render <- os_engine_capture(co_render(r, x, a, ref, orgdb), "render", elog)
 qc <- os_engine_capture(co_qc(r, a, elog), "qc", elog)
 os_write_qc_results(qc, a$outdir)
 os_engine_capture({
-  co_draft(r, x, a, qc, render, .module_dir)
+  co_draft(r, x, a, qc, render, .module_dir, orgdb)
   if (custom) os_user_genesets_draft(file.path(a$outdir, "draft", "methods_results.md"), coll$record)
   obj <- file.path(a$outdir, "objects")
   dir.create(obj, recursive = TRUE, showWarnings = FALSE)
@@ -81,9 +83,9 @@ os_engine_capture({
                                selected_genes = list(path = file.path(obj, "selected_genes.csv"), type = "gene_list"),
                                eligible_universe = list(path = file.path(obj, "eligible_universe.csv"), type = "eligible_universe")),
                 state = if (custom) list(selection_rule = x$origin, database = coll$label, key_type = a[["key-type"]],
-                                         refdata_id = ref$id, gene_sets_sha256 = coll$sha256) else
+                                         refdata_id = ref$id, gene_sets_sha256 = coll$sha256, organism = orgdb$species) else
                   list(selection_rule = x$origin, ontology = a$ontology, key_type = a[["key-type"]],
-                       refdata_id = ref$id, orgdb_version = ref$orgdb_version),
+                       refdata_id = ref$id, orgdb_version = ref$orgdb_version, organism = orgdb$species),
                 upstream_runs = upstream$upstream_runs %||% character(0))
   os_write_provenance(a$outdir, CO_MODULE, CO_VERSION, canon, basename(.this), a$seed,
                       inputs = c(x$inputs, if (custom) os_user_genesets_inputs(a)), outputs = c("tables/enrichment_full.csv", "tables/test_families.csv",
@@ -91,7 +93,7 @@ os_engine_capture({
                         if (a$simplify) c("tables/enrichment_simplified_display.csv", "tables/simplify_relation.csv"),
                         "qc/qc_results.csv", "draft/methods_results.md"),
                       upstream = upstream, extra = c(list(refdata = ref, selection_rule = x$origin,
-                                                          software = co_software(a$simplify, custom)),
+                                                          software = co_software(a$simplify, custom, orgdb)),
                                                      if (custom) list(user_gene_sets = coll$record)))
   if (custom) os_user_genesets_write(a$outdir, coll$record)
 }, "provenance", elog)

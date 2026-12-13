@@ -6,6 +6,7 @@
   "entry": "scripts/run_omicstat_selftest.R",
   "version": "0.1.0",
   "qc_prefix": "ST",
+  "primary_package": "omicstat",
   "engine_packages": [],
   "refdata": [],
   "handoff": {

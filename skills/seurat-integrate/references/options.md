@@ -31,6 +31,10 @@
 | --harmony-early-stop | locked <absent>; effective `TRUE` | no | early_stop |
 | --harmony-ncores | locked <absent>; effective `1` | no | none |
 | --integrate-new-reduction | none | no | none |
+| --integrate-k-anchor | locked 5; effective `5` | no | none |
+| --integrate-k-score | locked 30; effective `30` | no | none |
+| --integrate-k-weight | locked 100; effective `100` | no | none |
+| --integrate-k-filter | locked NA; effective `NA` | no | none |
 | --integrate-nclust | locked <absent>; effective `NULL` | no | nclust |
 | --integrate-tau | locked <absent>; effective `0` | no | tau |
 | --integrate-block-size | locked <absent>; effective `0.05` | no | block_size |

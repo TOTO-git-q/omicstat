@@ -1,26 +1,46 @@
 ---
 name: scater-qc
-description: Generate scater-qc tables, diagnostic figures and a checked single-cell handoff. Triggers include scater-qc, SingleCellExperiment, 单细胞 and 生信. Use only for this module's documented analysis. For condition inference use muscat-pseudobulk; for GSVA use gsva-score.
+description: Flag and remove low-quality cells from a raw-count SingleCellExperiment with MAD-based or fixed explicit QC thresholds.
+modality: [scrnaseq]
+lane: R
+empirical_hits: 26
 ---
-# scater-qc
-## When to use / when not
-Use for the analysis in method-basis.md. Follow the declared ecosystem and chain state. See Known limitations for scope boundaries.
-## Input requirements
-Local SCE RDS with unique cell/feature IDs, raw integer counts, declared species/ID namespace and the required chain state. --from-run verifies every hash and propagates the contract and upstream chain. Raw-input paths never bypass object-state validation.
-## Run
-Run `Rscript scripts/run_scater_qc.R --help` in `omicstat-r:2026.10.1`. Supply the required choices in [parameters.md](references/parameters.md). --spec replays the resolved command and explicit flags override it.
-## What gets produced
-Full tables under tables/, PDF and PNG figures with captions/figure_spec under figures/, QC rules and captured warnings under qc/, Methods/Results under draft/, results JSON, provenance/resolved_spec.json, and objects/handoff.json with SCE and colour registry.
-## Reading the results
-Read QC first, then the complete tables and figure captions. Check that choices and input sizes agree with the study. No automatic condition inference is performed.
-## When a QC rule fires
-Typed input/blocking errors withhold estimation. Read qc/engine_warnings.csv for package warnings. See [qc-rules.md](references/qc-rules.md) and [troubleshooting.md](references/troubleshooting.md).
-## Known limitations
-待裁决: QC thresholds and mitochondrial feature annotation require explicit input. MAD directions follow perCellQCFilters (lower log2 totals and detected counts; higher untransformed subset percentages). Fixed thresholds are supplied by the user. Compatibility calls are deprecated in scuttle 1.22.0; scrapper is absent in the locked image. No doublet detection or removal.
-S2 handover awaits independent S3; no acceptance or installation is claimed.
-## Reference files
-[method-basis.md](references/method-basis.md), [parameters.md](references/parameters.md), [qc-rules.md](references/qc-rules.md), [reporting-templates.md](references/reporting-templates.md), [troubleshooting.md](references/troubleshooting.md).
+## When to Use / Do Not Use
+- Use: a raw-count SingleCellExperiment in a Bioconductor lane, before normalization.
+- Use: per-batch outlier thresholds (`--qc-mode mad` with `--batch-col`).
+- Do not use: a Seurat front end (use `seurat-qc`) or an AnnData front end (use `scanpy-qc`).
+- Do not use: empty-droplet calling on unfiltered matrices (use `dropletutils-emptydrops`).
 
-## Judgement options and reference service
-Before choosing each of `--qc-mode`, `--nmads`, `--min-counts`, `--min-features`, `--max-mito`, `--batch-col` and `--mt-genes`, call `reference_advise(module='scater-qc', ...)` and `reference_search`. If nothing is curated, show the scuttle userguide example (`nmads=3`) and ask the user. Fixed cutoffs depend on tissue and chemistry; batch grouping suits differing library characteristics.
-`--metrics-args` and `--filter-args`: named JSON objects exposing supplementary native arguments such as `percent.top`, `threshold`, `use.altexps`, `share.medians`, `share.mads`, `share.missing`, `min.diff`. Omitted entries use locked function defaults; primary CLI flags take precedence. See [options.md](references/options.md).
+## Canonical Pipeline Position
+`dropletutils-emptydrops` --(SingleCellExperiment)--> **scater-qc** --(SingleCellExperiment)--> `scran-cluster`
+Pipelines: `CP-001-scrnaseq-core/bioconductor`
+
+## Key Parameters & Empirical Defaults
+| Flag | Default | Empirical consensus | Guidance |
+|---|---|---|---|
+| `--qc-mode` | required | - | mad or fixed; thresholds of the other mode are refused |
+| `--nmads` | none | 3 (6) | required in mad mode; MADs from the median |
+| `--mt-genes` | required | - | file with one mitochondrial feature ID per line |
+| `--species` / `--id-type` | required | - | declared species and feature ID namespace |
+| `--max-mito` | none | 10 (4) | fixed mode: maximum mitochondrial percent |
+| `--min-counts` / `--min-features` | none | - | fixed mode lower limits |
+| `--batch-col` | none | - | metadata column for per-batch MAD estimates |
+
+## Minimal Calling Example
+```json
+{"module": "scater-qc", "engine": "container", "args": {"input": "/workspace/data/sce_raw_counts.rds", "mt-genes": "/workspace/data/mito_feature_ids.txt", "species": "Homo_sapiens", "id-type": "ensembl", "qc-mode": "mad", "nmads": 3}}
+```
+
+## Guardrails & Refusals
+- `OS_MISSING_PARAMETER`: the QC mode or its required threshold is not stated.
+- `OS_CONFLICTING_PARAMETERS`: thresholds of the other QC mode are supplied.
+- `OS_INVALID_INPUT`: the mitochondrial file holds duplicate IDs or IDs absent from the features.
+- `OS_QC_BLOCKER`: QC removes all cells.
+- Trap: pooling batches in mad mode; MAD thresholds then describe the mixture, not each batch.
+
+## Outputs & Figures
+- `tables/metrics.csv`: per-cell QC metrics.
+- `tables/thresholds.csv`: thresholds applied per metric and batch.
+- `tables/flow.csv`: cells removed at each step.
+- `qc/qc_results.csv`: QC rule results.
+- Figures: qc_violin, detected, subsets_Mito_percent.

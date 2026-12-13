@@ -1197,25 +1197,28 @@ class OmicstatForkAdditionsTests(unittest.TestCase):
             with mock.patch.object(server, "SKILLS_DIR", tmp), mock.patch.dict(server._SUMMARY_CACHE, {}, clear=True):
                 self.assertEqual(text.split(". ")[0] + ".", server._summary("legacy"))
 
-    def test_empty_router_table_gives_empty_registry(self):
+    def test_empty_registry_gives_empty_module_list(self):
         with tempfile.TemporaryDirectory() as tmp:
-            router = os.path.join(tmp, "SKILL.md")
-            with open(router, "w", encoding="utf-8") as fh:
-                fh.write("| The question sounds like... | -> Module | CLI entry script |\n|---|---|---|\n")
-            with mock.patch.object(server, "ROUTER_SKILL", router), \
-                    mock.patch.object(server, "_MODULES", None):
-                self.assertEqual({}, server._modules())
-                self.assertEqual(0, json.loads(server.omicstat_list_modules())["count"])
+            registry = os.path.join(tmp, "registry.json")
+            with open(registry, "w", encoding="utf-8") as fh:
+                json.dump({"schema": "omicstat.registry.v1", "count": 0, "modules": []}, fh)
+            with mock.patch.object(server, "REGISTRY_JSON", registry):
+                with mock.patch.object(server, "_MODULES", None):
+                    self.assertEqual({}, server._modules())
+                    self.assertEqual(0, json.loads(server.omicstat_list_modules())["count"])
 
-    def test_router_without_table_header_is_still_refused(self):
+    def test_missing_or_malformed_registry_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
-            router = os.path.join(tmp, "SKILL.md")
-            with open(router, "w", encoding="utf-8") as fh:
-                fh.write("# no routing table here\n")
-            with mock.patch.object(server, "ROUTER_SKILL", router), \
-                    mock.patch.object(server, "_MODULES", None):
-                with self.assertRaisesRegex(RuntimeError, "could not parse the module table"):
-                    server._modules()
+            registry = os.path.join(tmp, "registry.json")
+            for text in (None, "# not json", json.dumps({"schema": "other", "modules": []}),
+                         json.dumps({"schema": "omicstat.registry.v1", "modules": [{"name": 1}]})):
+                if text is not None:
+                    with open(registry, "w", encoding="utf-8") as fh:
+                        fh.write(text)
+                with self.subTest(text=text), mock.patch.object(server, "REGISTRY_JSON", registry):
+                    with mock.patch.object(server, "_MODULES", None):
+                        with self.assertRaisesRegex(RuntimeError, "could not parse the module registry"):
+                            server._modules()
 
     def test_feature_table_is_recognized_by_header_as_primary_payload(self):
         with tempfile.TemporaryDirectory() as outdir:

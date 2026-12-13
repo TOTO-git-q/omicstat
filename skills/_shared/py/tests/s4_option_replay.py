@@ -170,7 +170,7 @@ def verify(module, source, args, work):
         data=load(source); groups=sorted(data.obs['cluster'].astype(str).unique())
         # Add a Boolean mask to a verified alternative producer, through its engine output.
         # For mask_var, use the native highly_variable column already in the source.
-        out=alternate('named_reference',{'test':'wilcoxon','reference':groups[0],'groups':json.dumps(groups[1:]),
+        out=alternate('named_reference',{"test":"t-test",'reference':groups[0],'groups':json.dumps(groups[1:]),
             'mask-var':'highly_variable','rankby-abs':'on','corr-method':'bonferroni','tie-correct':'on','n-genes':25})
         markers(source,out)
     elif module=='scvi-integrate':

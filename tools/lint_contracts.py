@@ -92,20 +92,38 @@ def handoff_literals(src, suffix):
                 out.extend((src.count('\n',0,m.end()+t.start())+1,x) for x in choices)
     return out
 
+def primary_package_problems(root, module, inventory):
+    """The engine package a module implements is declared, never guessed from
+    its name (decontx-ambient runs celda; spatial-deconv runs spacexr, not the
+    unrelated R package 'spatial').  module.json primary_package must be listed
+    in engine_packages and be an installed package; a candidate may also use a
+    package declared by its acceptance request lock or by the build lock of its
+    lane image.  The in-house engine 'omicstat' belongs to omicstat-* modules."""
+    from package_inventory import declared, lane_declared
+    name=module.get('name','');primary=module.get('primary_package');in_house=name.startswith('omicstat-')
+    if not isinstance(primary,str) or not primary:return ['primary_package is not declared']
+    if primary=='omicstat' or in_house:
+        return [] if primary=='omicstat' and in_house else ['primary_package omicstat is reserved for, and required by, omicstat-* modules']
+    known=dict(inventory);known.update(declared(root,name))
+    if module.get('status')=='candidate':known.update(lane_declared(root,module.get('lane_image')))
+    out=[]
+    if primary not in module.get('engine_packages',[]):out.append(f'primary_package {primary} is not listed in engine_packages')
+    if primary.lower().replace('-','') not in known:out.append(f'primary_package {primary} is not an installed package, a package declared by the lock its request names, or a package of its candidate lane lock')
+    return out
+
 def lint(root=ROOT, selected=None):
     sd=root/'skills/_shared/schemas'; problems=[]; stats={'modules':0,'calls_registries':0,'legacy_registries':0,'source_files':0}
     types={x['id'] for x in load(sd/'handoff_types.v1.json')['types']}
     ed=load(sd/'error_codes.v1.json'); codes={x['code']:x for x in ed['codes']}; symbols=set(ed.get('non_diagnostic_symbols',[]))
     legacy=load(sd/'legacy_contracts.v1.json')['calls_registries']
-    from package_inventory import packages as package_names, declared as declared_packages
+    from package_inventory import packages as package_names
     packages=package_names(root);candidate_packages=package_names(root,candidate=True)
     for p in sorted((root/'skills').glob('*/module.json')):
         if selected and p.parent.name not in selected:continue
         d=load(p);stats['modules']+=1
         problems.extend(f'{p.relative_to(root)}: {e}' for e in validate(d,load(sd/'module.v1.schema.json')))
         if d.get('name')!=p.parent.name:problems.append(f'{p}: module name differs from directory')
-        prefix=d.get('name','').split('-')[0]
-        if prefix not in (candidate_packages if d.get('status')=='candidate' else packages) and prefix not in declared_packages(root,d.get('name')) and d.get('name') not in {x['module'] for x in legacy.values()}:problems.append(f'{p}: module prefix is not an installed package, a package declared by the lock its request names, or omicstat')
+        problems.extend(f'{p}: {e}' for e in primary_package_problems(root,d,candidate_packages if d.get('status')=='candidate' else packages))
         for t in d.get('handoff',{}).get('inputs',[])+d.get('handoff',{}).get('outputs',[]):
             if t not in types:problems.append(f'{p}: unknown handoff type {t}')
     for p in sorted((root/'skills').glob('*/scripts/calls_registry.json')):

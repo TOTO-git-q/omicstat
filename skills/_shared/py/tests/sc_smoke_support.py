@@ -191,7 +191,7 @@ def independent_replay(module, source, output):
     elif module == 'scanpy-markers':
         replay = previous.copy()
         sc.tl.rank_genes_groups(replay, groupby='cluster', use_raw=False, groups='all', reference='rest',
-                               method='t-test', corr_method='benjamini-hochberg', layer='logcounts',
+                               method="wilcoxon", corr_method='benjamini-hochberg', layer='logcounts',
                                n_genes=replay.n_vars, key_added='direct_replay', pts=True)
         result = replay.uns['direct_replay']
         table = pd.read_csv(output / 'tables/marker_details.csv', dtype={'cluster': str})
@@ -389,10 +389,10 @@ def main(module_dir, regression=None):
         invalid[invalid.index('--purpose')+1] = 'condition-inference'
         invalid[invalid.index('--outdir')+1] = work / 'invalid_inference'
         run(module, invalid, error='OS_PSEUDOREPLICATION')
-        alternate = list(args) + ['--test', 'wilcoxon']
-        alternate[alternate.index('--outdir')+1] = work / 'wilcoxon'
+        alternate = list(args) + ['--test', 't-test']
+        alternate[alternate.index('--outdir')+1] = work / 't-test'
         run(module, alternate)
-        assert (output/'tables/feature_table.csv').read_bytes() != (work/'wilcoxon/tables/feature_table.csv').read_bytes()
+        assert (output/'tables/feature_table.csv').read_bytes() != (work/'t-test/tables/feature_table.csv').read_bytes()
     if module == 'scvi-integrate':
         alternate = list(args)
         alternate[alternate.index('--n-latent')+1] = 3

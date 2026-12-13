@@ -1,13 +1,14 @@
 {
-  "schema": "omicstat.module_lock.v1",
-  "module": "deseq2-lrt",
-  "module_version": "1.1.0",
-  "files": {
+  "code_hashes": {
+    "skills/deseq2-lrt/scripts/calls_registry.json": "003636c6e18350615cdf181b749089802fa4873d85b088792f8c7bfd294b011a",
     "skills/deseq2-lrt/scripts/deseq2_lrt_core.R": "24fe934246e9bba154bf4bc1bd2c5d661ffe8d79f79970dd4b00ce1f15b52b35",
     "skills/deseq2-lrt/scripts/deseq2_lrt_qc.R": "f223bc8a3502b0ee76c1ae4fa07e7acd27cdd25f3a734e74f645a66daefc48d1",
     "skills/deseq2-lrt/scripts/deseq2_lrt_report.R": "756664110298ce6e497a7be1ca582521780c7aeccb6880a30842e70d2c817284",
     "skills/deseq2-lrt/scripts/run_deseq2_lrt.R": "0f11a18f72dff5e0445863b2b0e9c797bc4d52e0fca6aea429c3c1d3f33e9c0a",
-    "skills/deseq2-lrt/scripts/calls_registry.json": "003636c6e18350615cdf181b749089802fa4873d85b088792f8c7bfd294b011a",
+    "skills/deseq2-lrt/tests/golden_manifest.csv": "1459d0fc24c9309d1699b6b2345106ee0f8377107c43f9f8676509e41eb55db8"
+  },
+  "doc_hashes": {
+    "acceptance/exemplars/deseq2-lrt/PACK.md": "2e990894d0aeab3e170c53a26a4a0651ab595030d81d1bcf560212f9e68b423b",
     "skills/deseq2-lrt/SKILL.md": "ef5292697e75dc87c4cbf24c5ffa4fee4c07af62b55db960ef8094a0dfc95d03",
     "skills/deseq2-lrt/references/method-basis.md": "1696198ece99a843551efa9005cd87df2918cae69e583736b00733b96d66804b",
     "skills/deseq2-lrt/references/options.md": "a034dd1de13ebb05f01c20806d3e9818264da4e05f0371fb6add508fcb78a802",
@@ -16,20 +17,27 @@
     "skills/deseq2-lrt/references/reporting-templates.md": "1a01c76d35966dfcb7e3836514002423f440c393f1d906e9a20ab35529474106",
     "skills/deseq2-lrt/references/troubleshooting.md": "e1a442fee46695460b2ea99e84ff95ee26b1eab60de795152dfc796dbb74c616",
     "skills/deseq2-lrt/tests/fixtures/make_fission.R": "c44e67f243ea48c984c8de3b8ba535eaf60199a32ad94bde38b4185fb7bf6588",
-    "skills/deseq2-lrt/tests/run_smoke_test.R": "d2f595826ebc69d3ff8b36167fb5c7c13be1f11f0b2636079bdd3c8d162bfe11",
-    "skills/deseq2-lrt/tests/golden_manifest.csv": "1459d0fc24c9309d1699b6b2345106ee0f8377107c43f9f8676509e41eb55db8",
-    "acceptance/exemplars/deseq2-lrt/PACK.md": "2e990894d0aeab3e170c53a26a4a0651ab595030d81d1bcf560212f9e68b423b"
-  },
-  "packages": {
-    "DESeq2": "1.52.0",
-    "DEGreport": "1.48.0"
+    "skills/deseq2-lrt/tests/run_smoke_test.R": "d2f595826ebc69d3ff8b36167fb5c7c13be1f11f0b2636079bdd3c8d162bfe11"
   },
   "environment": {
-    "tier": "container",
-    "r": "4.6.1",
     "bioconductor": "3.23",
-    "platform": "x86_64-pc-linux-gnu",
+    "env_version": "2026.10.4",
     "image": "sha256:16b79c344a57901f34a4c81039da9233578a76da13c1f8f2e4d24a70ff0e421e",
-    "env_version": "2026.10.4"
+    "platform": "x86_64-pc-linux-gnu",
+    "r": "4.6.1",
+    "tier": "container"
+  },
+  "image_digest": "sha256:16b79c344a57901f34a4c81039da9233578a76da13c1f8f2e4d24a70ff0e421e",
+  "module": "deseq2-lrt",
+  "module_version": "1.1.0",
+  "packages": {
+    "DEGreport": "1.48.0",
+    "DESeq2": "1.52.0"
+  },
+  "schema": "omicstat.module_lock.v2",
+  "shared_runtime": {
+    "files": 67,
+    "fingerprint": "8d763d0600c0add71035c7fbb29ff506e2b0a000822891235f4abc79012d4568",
+    "lane": "R"
   }
 }

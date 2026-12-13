@@ -29,7 +29,7 @@ cx_families <- function(raw, a, groups, label = NULL) {
   list(table = do.call(rbind, rows), row_family = lab)
 }
 
-cx_render <- function(r,x,a,ref,coll=NULL) {
+cx_render <- function(r,x,a,ref,coll=NULL,orgdb) {
   custom <- !is.null(coll)
   dbl <- if (custom) coll$label else paste("GO",a$ontology)
   fam <- cx_families(r$raw,a,x$metadata$group,label=if (custom) dbl else NULL)
@@ -41,7 +41,7 @@ cx_render <- function(r,x,a,ref,coll=NULL) {
   ft <- fam$table
   fam_path <- file.path(a$outdir,"tables","test_families.csv"); os_enrich_write_csv(ft,fam_path)
   defs <- x$metadata
-  mapped <- if (custom) unique(unlist(coll$sets,use.names=FALSE)) else AnnotationDbi::keys(org.Hs.eg.db::org.Hs.eg.db,keytype=a[["key-type"]])
+  mapped <- if (custom) unique(unlist(coll$sets,use.names=FALSE)) else AnnotationDbi::keys(orgdb$db,keytype=a[["key-type"]])
   defs$n_input <- vapply(x$genes,length,integer(1))
   defs$n_mapped_input <- vapply(x$genes,function(z) length(intersect(z,mapped)),integer(1))
   defs$n_candidate_background <- vapply(x$backgrounds,length,integer(1))
@@ -80,29 +80,29 @@ cx_render <- function(r,x,a,ref,coll=NULL) {
                             n_lists=nrow(defs),n_tested_rows=nrow(tab),n_significant_bh05=sum(tab$significant_bh05),
                             test_families=ft,adjustment="BH within each list and testing family (tables/test_families.csv)",
                             pvalueCutoff_compute=1,qvalueCutoff_compute=1,pAdjustMethod="BH",
-                            software=cx_software(custom),refdata=ref),
+                            software=cx_software(custom,orgdb),refdata=ref),
                        file.path(a$outdir,"results","clusterprofiler_compare_results.json"),
                        auto_unbox=TRUE,pretty=TRUE,null="null",na="null")
   list(table=path,definitions=defs_path,families=fam_path,figure=fig,family_table=ft)
 }
 
-cx_software <- function(custom=FALSE) {
+cx_software <- function(custom=FALSE,orgdb) {
   pv <- function(p) as.character(utils::packageVersion(p))
   if (isTRUE(custom))
     return(list(clusterProfiler=pv("clusterProfiler"),comparison_function="clusterProfiler::compareCluster (fun = enricher)",
                 enrichment_function="clusterProfiler::enricher",enrichit=pv("enrichit"),ora_engine="enrichit::ora_gson",
                 gene_sets="user-supplied GMT (provenance/user_gene_sets.json)"))
   gm <- AnnotationDbi::metadata(GO.db::GO.db)
-  list(clusterProfiler=pv("clusterProfiler"),comparison_function="clusterProfiler::compareCluster",
-       enrichment_function="clusterProfiler::enrichGO",enrichit=pv("enrichit"),ora_engine="enrichit::ora_gson",
-       GO.db=pv("GO.db"),GO_source_date=as.character(gm$value[match("GOSOURCEDATE",gm$name)]),
-       org.Hs.eg.db=pv("org.Hs.eg.db"))
+  c(list(clusterProfiler=pv("clusterProfiler"),comparison_function="clusterProfiler::compareCluster",
+         enrichment_function="clusterProfiler::enrichGO",enrichit=pv("enrichit"),ora_engine="enrichit::ora_gson",
+         GO.db=pv("GO.db"),GO_source_date=as.character(gm$value[match("GOSOURCEDATE",gm$name)])),
+    stats::setNames(list(pv(orgdb$pkg)),orgdb$pkg))
 }
 
-cx_draft <- function(r,x,a,module_dir,render) {
+cx_draft <- function(r,x,a,module_dir,render,orgdb) {
   t <- os_read_templates(file.path(module_dir,"references","reporting-templates.md"))
-  if (identical(a$database,"custom")) return(cx_draft_custom(r,x,a,render,t))
-  sw <- cx_software(); ft <- render$family_table
+  if (identical(a$database,"custom")) return(cx_draft_custom(r,x,a,render,t,orgdb))
+  sw <- cx_software(FALSE,orgdb); ft <- render$family_table
   per_list <- vapply(x$metadata$group,function(g) { s <- ft[ft$group==g,,drop=FALSE]
     paste0(g," ",paste(sprintf("%s %d/%d",sub("^GO ","",s$test_family),s$n_effective_input,s$n_effective_background),collapse=", ")) },"")
   scope <- if (identical(a$ontology,"ALL") && isFALSE(a$pool))
@@ -114,7 +114,7 @@ cx_draft <- function(r,x,a,module_dir,render) {
             pool=if (is.null(a$pool)) "FALSE" else as.character(a$pool),
             key_type=a[["key-type"]],min_size=a[["min-size"]],max_size=a[["max-size"]],
             mode=r$mode,tested=nrow(r$raw),sig=sum(!is.na(r$raw$p.adjust)&r$raw$p.adjust<0.05),
-            annotation_version=sw$org.Hs.eg.db,cp_version=sw$clusterProfiler,enrichit_version=sw$enrichit,
+            orgdb_package=orgdb$pkg,annotation_version=sw[[orgdb$pkg]],cp_version=sw$clusterProfiler,enrichit_version=sw$enrichit,
             godb_version=sw$GO.db,go_date=sw$GO_source_date,
             scope_sentence=paste0(scope,paste(per_list,collapse="; "),")."),
             population_note=if (x$same_population) "All lists had the same declared selectable population and identical eligible universe; compareCluster used that explicit common universe." else "Selectable populations or eligible universes differed; each list was tested separately against its own background and no pooled comparison figure was made.")
@@ -125,8 +125,8 @@ cx_draft <- function(r,x,a,module_dir,render) {
 
 # --database custom (template methods_custom); the gene-set provenance
 # sentence is inserted by os_user_genesets_draft().
-cx_draft_custom <- function(r,x,a,render,t) {
-  sw <- cx_software(TRUE); ft <- render$family_table
+cx_draft_custom <- function(r,x,a,render,t,orgdb) {
+  sw <- cx_software(TRUE,orgdb); ft <- render$family_table
   per_list <- vapply(x$metadata$group,function(g) { s <- ft[ft$group==g,,drop=FALSE]
     sprintf("%s %d/%d",g,s$n_effective_input[1],s$n_effective_background[1]) },"")
   v <- list(n_lists=nrow(x$metadata),label=ft$test_family[1],key_type=a[["key-type"]],

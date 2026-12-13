@@ -1,9 +1,9 @@
 {
   "schema": "omicstat.registry-counts.v1",
-  "total": 59,
+  "total": 64,
   "routed": 59,
   "by_lane": {
-    "R": 50,
+    "R": 55,
     "py": 9
   },
   "by_domain": {
@@ -12,8 +12,9 @@
     "bulk-de": 8,
     "enrichment": 6,
     "environment": 2,
+    "epigenomics": 1,
     "expr-survival": 2,
-    "expression": 2,
+    "expression": 3,
     "infiltration": 1,
     "mutation": 1,
     "network": 1,
@@ -24,13 +25,15 @@
     "sc-markers": 3,
     "sc-proportions": 1,
     "sc-pseudobulk": 1,
-    "sc-qc": 3,
+    "sc-qc": 5,
     "sc-scoring": 2,
     "sc-trajectory": 2,
-    "single-cell": 2
+    "single-cell": 2,
+    "spatial": 1
   },
   "by_status": {
-    "accepted": 59
+    "accepted": 59,
+    "candidate": 5
   },
   "legacy_implemented_new": 27
 }

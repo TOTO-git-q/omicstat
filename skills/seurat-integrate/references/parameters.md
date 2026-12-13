@@ -42,6 +42,10 @@ Each advanced flag takes a JSON scalar or array (e.g. `false`, `0.3`, `"cosine"`
 | --harmony-early-stop | none | no; effective locked default `TRUE` | none |
 | --harmony-ncores | none | no; effective locked default `1` | none |
 | --integrate-new-reduction | none | no; effective locked default `"harmony"` | none |
+| --integrate-k-anchor | none | no; effective locked default `5` (CCAIntegration and RPCAIntegration only) | none |
+| --integrate-k-score | none | no; effective locked default `30` (CCAIntegration and RPCAIntegration only) | none |
+| --integrate-k-weight | none | no; effective locked default `100` (CCAIntegration and RPCAIntegration only) | none |
+| --integrate-k-filter | none | no; effective locked default `NA` (CCAIntegration and RPCAIntegration only) | none |
 | --integrate-nclust | none | no; effective locked default `NULL` | none |
 | --integrate-tau | none | no; effective locked default `0` | none |
 | --integrate-block-size | none | no; effective locked default `0.05` | none |

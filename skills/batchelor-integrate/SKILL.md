@@ -1,28 +1,45 @@
 ---
 name: batchelor-integrate
-description: "Run batchelor-integrate using the locked official community workflow and save native results, CSV tables, diagnostic figures and SCE handoff. Triggers: batchelor-integrate, SingleCellExperiment, 单细胞. For condition inference use muscat-pseudobulk; for GSVA use gsva-score."
+description: Correct batch effects in a clustered SingleCellExperiment with batchelor fastMNN and report descriptive batch mixing.
+modality: [scrnaseq]
+lane: R
+empirical_hits: 24
 ---
-# batchelor-integrate
-## Input and run
-Run `Rscript scripts/run_batchelor_integrate.R --help` in omicstat-r:2026.10.1. Supply a local SCE RDS or `--from-run` upstream with normalized logcounts. Bioconductor front ends require scater-qc state; scoring accepts explicit conversion through convert.R. Native errors are retained in the engine log.
-## Options
-[options.md](references/options.md) lists every CLI option, locked values, official examples and S0 parameter keys. Supplementary JSON options pass directly to package functions. All seeds are explicit. `--spec` replays resolved options.
-Batch definition, HVG count, correction rank/neighbours and plotting dimensions require explicit input. Vignette correction.Rmd uses 5000 HVGs and native d=50/k=20; smaller values are useful for small diagnostics, larger ranks retain more variation. Assess biology preservation separately from batch mixing. Integration never establishes condition effects; marker input stays original logcounts. Native multiBatchNorm and fastMNN options are exposed, including merge.order via --mnn-args.
-## Scientific choices and reference service
-Before choosing `--batch-col`, call `reference_advise(module="batchelor-integrate", ...)` and `reference_search` for published practice. If nothing is curated, show the locked vignette example and ask the user. batch metadata column; scientific batch definition.
-Before choosing `--n-hvg`, call `reference_advise(module="batchelor-integrate", ...)` and `reference_search` for published practice. If nothing is curated, show the locked vignette example and ask the user. HVG number; correction vignette example 5000.
-Before choosing `--n-pcs`, call `reference_advise(module="batchelor-integrate", ...)` and `reference_search` for published practice. If nothing is curated, show the locked vignette example and ask the user. fastMNN rank; locked default 50, explicit study choice.
-Before choosing `--mnn-k`, call `reference_advise(module="batchelor-integrate", ...)` and `reference_search` for published practice. If nothing is curated, show the locked vignette example and ask the user. MNN neighbours; locked default 20.
-Before choosing `--umap-dims`, call `reference_advise(module="batchelor-integrate", ...)` and `reference_search` for published practice. If nothing is curated, show the locked vignette example and ask the user. corrected dimensions for UMAP.
-Before choosing `--umap-neighbors`, call `reference_advise(module="batchelor-integrate", ...)` and `reference_search` for published practice. If nothing is curated, show the locked vignette example and ask the user. UMAP neighbours; locked default 15.
-Before choosing `--mixing-k`, call `reference_advise(module="batchelor-integrate", ...)` and `reference_search` for published practice. If nothing is curated, show the locked vignette example and ask the user. neighbours for descriptive batch purity.
-Before choosing `--cos-norm`, call `reference_advise(module="batchelor-integrate", ...)` and `reference_search` for published practice. If nothing is curated, show the locked vignette example and ask the user. cosine normalization.
-Before choosing `--ndist`, call `reference_advise(module="batchelor-integrate", ...)` and `reference_search` for published practice. If nothing is curated, show the locked vignette example and ask the user. MNN distance cutoff.
-Before choosing `--auto-merge`, call `reference_advise(module="batchelor-integrate", ...)` and `reference_search` for published practice. If nothing is curated, show the locked vignette example and ask the user. automatically select merge order.
-Before choosing `--umap-min-dist`, call `reference_advise(module="batchelor-integrate", ...)` and `reference_search` for published practice. If nothing is curated, show the locked vignette example and ask the user. uwot locked minimum distance.
+## When to Use / Do Not Use
+- Use: a clustered SingleCellExperiment from several technical batches in a Bioconductor lane.
+- Use: a mixing diagnostic on the corrected space (`--mixing-k`) with optional biological labels (`--label-col`).
+- Do not use: a Seurat object (use `seurat-integrate`) or an AnnData object (use `scvi-integrate`).
+- Do not use: fewer than two batches, or corrected values as input to differential expression.
 
-## Outputs and interpretation
-Native RDS objects in objects/, full native CSV tables in tables/, suite PNG/PDF/figure_spec files in figures/, captured warnings in qc/, actual package versions, functions and option values in draft/methods_results.md, provenance/resolved_spec.json, and objects/handoff.json. Read warning logs before interpreting results. Figures are descriptive.
-## 待裁决 / limitations
-Batch definition, HVG count, correction rank/neighbours and plotting dimensions require explicit input. Vignette correction.Rmd uses 5000 HVGs and native d=50/k=20; smaller values are useful for small diagnostics, larger ranks retain more variation. Assess biology preservation separately from batch mixing. Integration never establishes condition effects; marker input stays original logcounts. Native multiBatchNorm and fastMNN options are exposed, including merge.order via --mnn-args.
-S2 build awaits independent S3. No acceptance or installation is claimed.
+## Canonical Pipeline Position
+`scran-cluster` --(SingleCellExperiment)--> **batchelor-integrate** --(SingleCellExperiment)--> `singler-annotate`
+Pipelines: `CP-001-scrnaseq-core/bioconductor`
+
+## Key Parameters & Empirical Defaults
+| Flag | Default | Empirical consensus | Guidance |
+|---|---|---|---|
+| `--batch-col` | required | - | technical batch column |
+| `--n-hvg` | required | 3000 (2) | HVG number across batches; state it |
+| `--n-pcs` | required | - | fastMNN rank |
+| `--mnn-k` | required | - | MNN neighbors |
+| `--umap-dims` / `--umap-neighbors` | required | - | corrected dimensions and neighbors for UMAP |
+| `--mixing-k` | required | - | neighbors for the batch purity diagnostic |
+| `--auto-merge` | FALSE | - | automatic merge order |
+| `--cos-norm` | TRUE | - | cosine normalization before MNN |
+
+## Minimal Calling Example
+```json
+{"module": "batchelor-integrate", "engine": "container", "args": {"from-run": "<outdir of the scran-cluster run>", "batch-col": "batch", "n-hvg": 3000, "n-pcs": 50, "mnn-k": 20, "umap-dims": 50, "umap-neighbors": 15, "mixing-k": 20}}
+```
+
+## Guardrails & Refusals
+- `OS_INVALID_INPUT`: fewer than two batches in `--batch-col`.
+- Trap: using a biological condition as the batch column; fastMNN then removes the effect of interest.
+- Trap: differential expression on corrected values; only the reduction is corrected.
+
+## Outputs & Figures
+- `tables/batch_summary.csv`: cells per batch and mixing diagnostic.
+- `tables/cells.csv`: corrected embedding and UMAP per cell.
+- `tables/hvgs.csv` and `tables/variance.csv`: shared HVGs and variance model.
+- `objects/fastmnn.rds` and `objects/sce.rds`: native result and SingleCellExperiment.
+- Figures: before_batch, after_batch.

@@ -19,7 +19,8 @@ SPEC <- os_arg_spec(
     os_flag("spec","path",must_exist=TRUE,help="resolved spec replay"),
     os_flag("database","enum",default="GO",values=c("GO","MSigDB","KEGG","Reactome","custom"),help="GO (registered) or custom (user-supplied --gene-sets); MSigDB, KEGG and Reactome are not bundled"),
     os_flag("ontology","enum",default="BP",values=c("BP","CC","MF","ALL"),help="GO ontology"),
-    os_flag("key-type","string",default="ENTREZID",help="OrgDb key type matching ranked IDs"),
+    os_flag("organism","enum",default="human",values=c("human","mouse"),help="annotation species: human (org.Hs.eg.db) or mouse (org.Mm.eg.db); also the species checked against a user GMT"),
+    os_flag("key-type","string",default="ENTREZID",help="OrgDb key type of the chosen --organism matching ranked IDs"),
     os_flag("min-size","int",default=10L,range=c(1,100000),help="minimum gene set size after rank intersection"),
     os_flag("max-size","int",default=500L,range=c(1,1000000),help="maximum gene set size after rank intersection"),
     os_flag("exploratory-fdr","bool",help="also flag BH adjusted P below 0.25 as exploratory"),
@@ -45,22 +46,23 @@ a$alpha <- 0.05
 set.seed(a$seed); options(omicstat.journal=a$journal)
 dir.create(a$outdir,recursive=TRUE,showWarnings=FALSE); a$outdir <- normalizePath(a$outdir,winslash="/")
 elog <- os_engine_log_new(a$outdir)
-ref <- if (custom) NULL else os_enrich_registry_go(.suite)
+orgdb <- cg_orgdb(a)
+ref <- if (custom) NULL else cg_registry_go(.suite, orgdb)
 upstream <- if (!is.null(a[["from-run"]])) read_handoff(a[["from-run"]],expect=list(ranked_list="ranked_list")) else NULL
 x <- os_engine_capture(cg_input(a,upstream),"input",elog)
-if (!a[["key-type"]] %in% AnnotationDbi::keytypes(org.Hs.eg.db::org.Hs.eg.db)) stop("OS_INVALID_PARAMETER: unsupported OrgDb key type.",call.=FALSE)
+if (!a[["key-type"]] %in% AnnotationDbi::keytypes(orgdb$db)) stop(sprintf("OS_INVALID_PARAMETER: unsupported OrgDb key type for %s.",orgdb$pkg),call.=FALSE)
 coll <- NULL
 if (custom) {
-  # User-supplied collection; the module's annotation layer is org.Hs.eg.db, so the analysis species is human.
+  # User-supplied collection; the analysis species is the one chosen with --organism (human by default).
   coll <- os_user_genesets_check(os_user_genesets_resolve(a),a[["key-type"]],names(x$scores),"the ranked list","--key-type",
-                                 analysis_species="Homo sapiens")
+                                 analysis_species=orgdb$species)
   ref <- list(id="user_supplied",label=coll$label,user_gene_sets=coll$record)
 }
-r <- os_engine_capture(cg_compute(x,a,coll),"compute",elog)
+r <- os_engine_capture(cg_compute(x,a,orgdb,coll),"compute",elog)
 render <- os_engine_capture(cg_render(r,x,a,ref),"render",elog)
-qc <- os_engine_capture(cg_qc(r,a,elog),"qc",elog); os_write_qc_results(qc,a$outdir)
+qc <- os_engine_capture(cg_qc(r,a,elog,cg_mapping(x,a,orgdb)),"qc",elog); os_write_qc_results(qc,a$outdir)
 os_engine_capture({
-  cg_draft(r,x,a,render,.module_dir)
+  cg_draft(r,x,a,render,.module_dir,orgdb)
   if (custom) os_user_genesets_draft(file.path(a$outdir,"draft","methods_results.md"),coll$record)
   obj <- file.path(a$outdir,"objects"); dir.create(obj,recursive=TRUE,showWarnings=FALSE)
   os_enrich_write_csv(data.frame(feature_id=names(x$scores),symbol="",score=unname(x$scores)),file.path(obj,"ranked_list.csv"))
@@ -68,7 +70,7 @@ os_engine_capture({
                 objects=list(enrichment_table=list(path=render$table,type="enrichment_table"),
                              ranked_list=list(path=file.path(obj,"ranked_list.csv"),type="ranked_list")),
                 state=list(ranking_metric=x$metric,direction=x$direction,statistic_kind=x$statistic_kind,lfc_type=x$lfc_type,
-                           contrast=x$contrast,ranking_source=x$source,ontology=if (custom) coll$label else a$ontology,refdata_id=ref$id,
+                           contrast=x$contrast,ranking_source=x$source,ontology=if (custom) coll$label else a$ontology,refdata_id=ref$id,organism=orgdb$species,
                            ranked_list=if (!is.null(upstream)) upstream$state$ranked_list else NULL),
                 upstream_runs=upstream$upstream_runs %||% character(0))
   os_write_provenance(a$outdir,CG_MODULE,CG_MODULE_VERSION,canon,basename(.this),a$seed,

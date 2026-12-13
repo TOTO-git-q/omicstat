@@ -26,6 +26,26 @@ def packages(root, *, candidate=False):
  return out
 
 
+def lane_declared(root, lane_image):
+ """Package names in the build lock of a candidate lane image
+ (omicstat-<lane>:<tag> -> env/candidates/<tag>/r_addons_lock.csv and
+ py_addons_lock.txt).  Like declared(), this only licenses a candidate
+ module's primary_package; installation is proven by the run in that image."""
+ root=pathlib.Path(root);names={}
+ hit=re.fullmatch(r'omicstat-[a-z0-9._-]+:([A-Za-z0-9._-]+)',lane_image or '')
+ folder=root/'env/candidates'/hit.group(1) if hit else None
+ if folder is None or not folder.is_dir():return names
+ if (folder/'r_addons_lock.csv').is_file():
+  for row in csv.DictReader((folder/'r_addons_lock.csv').read_text().splitlines()):
+   name=row.get('package') or ''
+   if name:names[name.lower().replace('-','')]=name
+ if (folder/'py_addons_lock.txt').is_file():
+  for line in (folder/'py_addons_lock.txt').read_text().splitlines():
+   name=re.split(r'[=<>~!@\[; ]',line.strip(),maxsplit=1)[0]
+   if name and not name.startswith(('#','-')):names[name.lower().replace('-','')]=name
+ return names
+
+
 def declared(root, module):
  """Package names declared by the lock of the candidate/lane image a module's
  acceptance request names (sources.lock.json rows and manifest new_packages).

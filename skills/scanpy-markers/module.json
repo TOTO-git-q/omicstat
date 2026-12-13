@@ -6,6 +6,7 @@
   "entry": "scripts/run_scanpy_markers.py",
   "version": "1.0.1",
   "qc_prefix": "YM",
+  "primary_package": "scanpy",
   "engine_packages": [
     "anndata",
     "scanpy"
@@ -99,7 +100,7 @@
     },
     {
       "flag": "--test",
-      "default": "t-test",
+      "default": "wilcoxon",
       "source": "legacy calls_registry.flag_defaults"
     },
     {

@@ -1,6 +1,24 @@
 CX_MODULE <- "clusterprofiler-compare"
 CX_MODULE_VERSION <- "1.1.0"
 
+# Annotation species (--organism): org.Hs.eg.db for human, org.Mm.eg.db for mouse.
+cx_orgdb <- function(a) {
+  mouse <- identical(a$organism, "mouse")
+  pkg <- if (mouse) "org.Mm.eg.db" else "org.Hs.eg.db"
+  if (!requireNamespace(pkg, quietly = TRUE))
+    stop(sprintf("OS_REFDATA_MISSING: %s is not installed in this environment.", pkg), call. = FALSE)
+  list(pkg = pkg, db = getExportedValue(pkg, pkg), species = if (mouse) "Mus musculus" else "Homo sapiens")
+}
+
+# Registered GO reference; for mouse the OrgDb fields name org.Mm.eg.db.
+cx_registry_go <- function(suite, orgdb) {
+  ref <- os_enrich_registry_go(suite)
+  if (!identical(orgdb$pkg, "org.Hs.eg.db"))
+    ref <- c(ref[setdiff(names(ref), c("orgdb", "orgdb_version"))],
+             list(orgdb = orgdb$pkg, orgdb_version = as.character(utils::packageVersion(orgdb$pkg)), organism = orgdb$species))
+  ref
+}
+
 cx_ids <- function(path) {
   d <- utils::read.csv(path,check.names=FALSE,stringsAsFactors=FALSE)
   if (!"feature_id" %in% names(d)) stop("OS_MISSING_COLUMN: gene and universe files need feature_id.",call.=FALSE)
@@ -34,13 +52,13 @@ cx_manifest <- function(path) {
        inputs=as.list(stats::setNames(c(path,genes_path,universe_path),c("manifest",paste0("genes_",m$group),paste0("universe_",m$group)))))
 }
 
-cx_compute <- function(x,a,coll=NULL) {
+cx_compute <- function(x,a,orgdb,coll=NULL) {
   if (identical(a$database,"custom")) return(cx_compute_custom(x,a,coll))
   if (a$database!="GO") stop(os_user_genesets_not_bundled(a$database,"--database custom"),call.=FALSE)
   pool <- if (a$ontology=="ALL") a$pool else FALSE
   if (x$same_population) {
     res <- clusterProfiler::compareCluster(geneClusters=x$genes,fun="enrichGO",data="",source_from=NULL,
-      OrgDb=org.Hs.eg.db::org.Hs.eg.db,keyType=a[["key-type"]],ont=a$ontology,pool=pool,
+      OrgDb=orgdb$db,keyType=a[["key-type"]],ont=a$ontology,pool=pool,
       universe=x$backgrounds[[1]],pvalueCutoff=1,qvalueCutoff=1,pAdjustMethod="BH",
       minGSSize=a[["min-size"]],maxGSSize=a[["max-size"]],readable=FALSE)
     if (is.null(res)) stop("OS_EMPTY_DATA: no testable term in the shared-population comparison.",call.=FALSE)
@@ -48,7 +66,7 @@ cx_compute <- function(x,a,coll=NULL) {
     if (!nrow(raw)) stop("OS_EMPTY_DATA: compareCluster returned no testable terms.",call.=FALSE)
   } else {
     parts <- lapply(seq_along(x$genes),function(i) {
-      res <- clusterProfiler::enrichGO(gene=x$genes[[i]],OrgDb=org.Hs.eg.db::org.Hs.eg.db,
+      res <- clusterProfiler::enrichGO(gene=x$genes[[i]],OrgDb=orgdb$db,
         keyType=a[["key-type"]],ont=a$ontology,pvalueCutoff=1,pAdjustMethod="BH",
         universe=x$backgrounds[[i]],qvalueCutoff=1,minGSSize=a[["min-size"]],
         maxGSSize=a[["max-size"]],readable=FALSE,pool=pool)

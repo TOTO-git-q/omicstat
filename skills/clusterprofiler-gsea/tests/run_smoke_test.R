@@ -1,4 +1,4 @@
-# requires: clusterProfiler, enrichit, DOSE, org.Hs.eg.db, GO.db, DESeq2, edgeR, limma, jsonlite, digest
+# requires: clusterProfiler, enrichit, DOSE, org.Hs.eg.db, org.Mm.eg.db, GO.db, DESeq2, edgeR, limma, jsonlite, digest
 here <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])))
 mdir <- dirname(here); suite <- normalizePath(file.path(mdir,"..",".."))
 for (f in c("module_kit.R","calls_check.R","handoff.R","ranked_list.R")) source(file.path(suite,"skills","_shared","scripts",f))
@@ -198,5 +198,50 @@ ugs_refused(check,run(c(cbase,"--gene-sets-provenance",ugs$bad_sha,"--outdir",fi
 ugs_refused(check,run(c(base,"--database","custom","--gene-sets",ugs$low,"--gene-sets-provenance",ugs$low_prov,"--outdir",file.path(tmp,"gsea_custom_low"))),"OS_GENE_SET_LOW_OVERLAP","custom: under 10% overlap with the ranking")
 kerr <- run(c(base,"--database","KEGG","--outdir",file.path(tmp,"gsea_kegg_route")))
 check(status(kerr)!=0L&&any(grepl("OS_REFDATA_MISSING",kerr))&&any(grepl("--database custom",kerr,fixed=TRUE)),"KEGG without a local GMT explains the user-supplied route")
+# ---- --organism mouse: org.Mm.eg.db GO and a mouse-species user GMT ----
+mm_db <- org.Mm.eg.db::org.Mm.eg.db
+mm_all <- sort(AnnotationDbi::keys(mm_db, keytype = "ENTREZID"))
+mm_ids <- mm_all[seq(1L, length(mm_all), by = 3L)]
+mm_immune <- unique(AnnotationDbi::select(mm_db, keys = "GO:0006955", keytype = "GOALL", columns = "ENTREZID")$ENTREZID)
+set.seed(7)
+mm_score <- stats::rnorm(length(mm_ids)) + 1.5 * (mm_ids %in% mm_immune)
+mm_rank <- file.path(tmp, "mm_ranked.csv")
+write.csv(data.frame(feature_id = mm_ids, score = mm_score), mm_rank, row.names = FALSE)
+mm_base <- c("--ranked", mm_rank, "--ranking-metric", "synthetic mouse t statistic", "--direction", "higher in B than A", "--organism", "mouse")
+mmo <- file.path(tmp, "mm_go")
+z <- run(c(mm_base, "--outdir", mmo))
+check(status(z)==0L, paste("mouse gseGO run", paste(tail(z, 3), collapse = " | ")))
+if (status(z)==0L) {
+  mt <- read.csv(file.path(mmo, "tables", "enrichment_full.csv"), check.names = FALSE)
+  mgl <- stats::setNames(mm_score, mm_ids); mgl <- mgl[order(-mgl, names(mgl), method = "radix")]
+  set.seed(20260925)
+  mref <- as.data.frame(clusterProfiler::gseGO(geneList = mgl, ont = "BP", OrgDb = mm_db, keyType = "ENTREZID",
+    exponent = 1, minGSSize = 10, maxGSSize = 500, pvalueCutoff = 1, pAdjustMethod = "BH", verbose = FALSE, nPerm = 1000,
+    method = "multilevel", adaptive = FALSE, minPerm = 101, maxPerm = 1e5, pvalThreshold = 0.1))
+  check(nrow(mt) == nrow(mref) && identical(mt$ID, mref$ID) && isTRUE(all.equal(mt$NES, mref$NES, tolerance = 1e-14)) &&
+          isTRUE(all.equal(mt$p.adjust, mref$p.adjust, tolerance = 1e-14)),
+        sprintf("mouse: run equals direct gseGO with org.Mm.eg.db (%d sets; first %s)", nrow(mref), mref$ID[1]))
+  check(nrow(mt) > 0 && any(mt$NES > 1.5 & mt$p.adjust < 0.05), "mouse: shifted immune GO terms are enriched at the top of the ranking")
+  mj <- jsonlite::read_json(file.path(mmo, "results", "clusterprofiler_gsea_results.json"), simplifyVector = TRUE)
+  check(identical(mj$refdata$orgdb, "org.Mm.eg.db") && identical(mj$refdata$organism, "Mus musculus") &&
+          identical(mj$refdata$orgdb_version, as.character(utils::packageVersion("org.Mm.eg.db"))), "mouse: JSON refdata names org.Mm.eg.db")
+  md <- paste(readLines(file.path(mmo, "draft", "methods_results.md"), warn = FALSE), collapse = "\n")
+  check(grepl(sprintf("org.Mm.eg.db %s", utils::packageVersion("org.Mm.eg.db")), md, fixed = TRUE) && !grepl("org.Hs.eg.db", md, fixed = TRUE), "mouse: Methods cite org.Mm.eg.db only")
+}
+mm_hs <- ugs_fixture(file.path(tmp, "mm_human_sets"), ugs_kegg_like_sets(head(names(mgl), 300), names(mgl)[-(1:300)]), "ENTREZID", species = "hsa", lowfn = function(i) as.character(990000000 + i))
+ugs_refused(check, run(c(mm_base, "--database", "custom", "--gene-sets", mm_hs$gmt, "--gene-sets-provenance", mm_hs$prov, "--outdir", file.path(tmp, "mm_species"))),
+            "OS_GENE_SET_SPECIES_MISMATCH", "mouse: a human GMT is refused for --organism mouse")
+mm_sets <- ugs_kegg_like_sets(head(names(mgl), 300), names(mgl)[-(1:300)])
+mm_ugs <- ugs_fixture(file.path(tmp, "mm_user_sets"), mm_sets, "ENTREZID", species = "mmu", lowfn = function(i) as.character(990000000 + i))
+mm_cu <- file.path(tmp, "mm_custom")
+z <- run(c(mm_base, "--database", "custom", "--gene-sets", mm_ugs$gmt, "--gene-sets-provenance", mm_ugs$prov, "--outdir", mm_cu))
+check(status(z)==0L, paste("mouse custom GMT run", paste(tail(z, 3), collapse = " | ")))
+if (status(z)==0L) ugs_check_recorded(check, mm_cu, "mouse custom GSEA", length(mm_sets), species = "Mus musculus")
+# CG-04: the OrgDb mapping guard (rule level; the runs above exercise cg_mapping).
+source(file.path(suite,"skills","_shared","scripts","engine_run.R")); source(file.path(mdir,"scripts","clusterprofiler_gsea_qc.R"))
+cg4 <- function(m) { q <- cg_qc(list(raw=data.frame(pvalue=0.01,p.adjust=0.01)),list(alpha=0.05,organism="human",`key-type`="ENTREZID"),list(rows=list()),m)$table; q[q$id=="CG-04",] }
+check(isTRUE(cg4(list(n_ranked=100L,n_mapped=40L))$blocking),"CG-04: 40/100 ranked IDs mapped is a blocker")
+check(!cg4(list(n_ranked=100L,n_mapped=60L))$triggered,"CG-04: 60/100 mapped passes")
+check(!cg4(NULL)$triggered,"CG-04: user-supplied collection has no OrgDb mapping rule")
 check(!file.exists(file.path(suite,"Rplots.pdf")),"no Rplots.pdf")
 if (length(fail)) quit(status=1) else cat("SMOKE PASSED\n")

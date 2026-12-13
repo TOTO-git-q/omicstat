@@ -47,8 +47,8 @@ and the typed-error list below (immediate stops, never a QC row).
   itself) -> a DE module was pointed at a sva-batch run with `--from-run`. This is by design (PACK
   S1 P-1): the corrected matrix is for display only. Fix: give the DE module the ORIGINAL
   uncorrected data (your own `--counts`/`--samples`, or an earlier deseq2-qc run) plus
-  `--covariates <batch column>` (known batch) or the columns of sva-batch's `sv_table` object
-  (unknown source of variation), added to the DE module's own design.
+  `--covariates <batch column>` (known batch) or, for deseq2-wald, `--sv-from-run <this sva-batch run>`
+  (unknown source of variation: SV1..SVn of the `sv_table` object join the DE module's own design).
 
 ## Symptoms
 

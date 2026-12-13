@@ -28,7 +28,7 @@ def check(cond, msg):
 
 tmp = pathlib.Path(tempfile.mkdtemp(prefix="new-module-py-"))
 suite = tmp / "suite"
-for d in ("tools", "templates"):
+for d in ("tools", "templates", "omicstat_core"):
     shutil.copytree(ROOT / d, suite / d, ignore=shutil.ignore_patterns("__pycache__", "lit"))
 (suite / "env").mkdir(parents=True)
 shutil.copy(ROOT / 'env/omicstat-env.json', suite / 'env/omicstat-env.json')

@@ -15,7 +15,8 @@ SPEC <- os_arg_spec(
     os_flag("database","enum",default="GO",values=c("GO","KEGG","MSigDB","Reactome","custom"),help="GO (registered) or custom (user-supplied --gene-sets); KEGG, MSigDB and Reactome are not bundled"),
     os_flag("ontology","enum",default="BP",values=c("BP","CC","MF","ALL"),help="GO ontology"),
     os_flag("pool","enum",values=c("TRUE","FALSE"),help="explicit pooling choice required for ALL"),
-    os_flag("key-type","string",default="ENTREZID",help="OrgDb key type for every list and universe"),
+    os_flag("organism","enum",default="human",values=c("human","mouse"),help="annotation species: human (org.Hs.eg.db) or mouse (org.Mm.eg.db); also the species checked against a user GMT"),
+    os_flag("key-type","string",default="ENTREZID",help="OrgDb key type of the chosen --organism for every list and universe"),
     os_flag("min-size","int",default=10L,range=c(1,100000),help="minimum GO set size"),
     os_flag("max-size","int",default=500L,range=c(1,1000000),help="maximum GO set size"),
     os_flag("top-n-per-group","int",default=5L,range=c(1,50),help="maximum significant sets chosen per group for the comparison figure"),
@@ -36,28 +37,29 @@ if (!is.null(a$pool)) a$pool <- identical(a$pool,"TRUE")
 set.seed(a$seed); options(omicstat.journal=a$journal)
 dir.create(a$outdir,recursive=TRUE,showWarnings=FALSE); a$outdir <- normalizePath(a$outdir,winslash="/")
 elog <- os_engine_log_new(a$outdir)
-ref <- if (custom) NULL else os_enrich_registry_go(.suite)
-if (!a[["key-type"]] %in% AnnotationDbi::keytypes(org.Hs.eg.db::org.Hs.eg.db)) stop("OS_INVALID_PARAMETER: unsupported OrgDb key type.",call.=FALSE)
+orgdb <- cx_orgdb(a)
+ref <- if (custom) NULL else cx_registry_go(.suite, orgdb)
+if (!a[["key-type"]] %in% AnnotationDbi::keytypes(orgdb$db)) stop(sprintf("OS_INVALID_PARAMETER: unsupported OrgDb key type for %s.",orgdb$pkg),call.=FALSE)
 x <- os_engine_capture(cx_manifest(a$manifest),"input",elog)
 coll <- NULL
 if (custom) {
-  # User-supplied collection; the module's annotation layer is org.Hs.eg.db, so the analysis species is human.
+  # User-supplied collection; the analysis species is the one chosen with --organism (human by default).
   coll <- os_user_genesets_check(os_user_genesets_resolve(a),a[["key-type"]],unique(unlist(x$backgrounds,use.names=FALSE)),
-                                 "the union of the eligible universes","--key-type",analysis_species="Homo sapiens")
+                                 "the union of the eligible universes","--key-type",analysis_species=orgdb$species)
   ref <- list(id="user_supplied",label=coll$label,user_gene_sets=coll$record)
 }
-r <- os_engine_capture(cx_compute(x,a,coll),"compute",elog)
-render <- os_engine_capture(cx_render(r,x,a,ref,coll),"render",elog)
-qc <- os_engine_capture(cx_qc(r,x,elog),"qc",elog); os_write_qc_results(qc,a$outdir)
+r <- os_engine_capture(cx_compute(x,a,orgdb,coll),"compute",elog)
+render <- os_engine_capture(cx_render(r,x,a,ref,coll,orgdb),"render",elog)
+qc <- os_engine_capture(cx_qc(r,x,elog,cx_mapping(x,a,orgdb)),"qc",elog); os_write_qc_results(qc,a$outdir)
 os_engine_capture({
-  cx_draft(r,x,a,.module_dir,render)
+  cx_draft(r,x,a,.module_dir,render,orgdb)
   if (custom) os_user_genesets_draft(file.path(a$outdir,"draft","methods_results.md"),coll$record)
   write_handoff(a$outdir,basename(a$outdir),CX_MODULE,CX_MODULE_VERSION,
     objects=list(enrichment_table=list(path=render$table,type="enrichment_table")),
-    state=list(mode=r$mode,ontology=if (custom) coll$label else a$ontology,refdata_id=ref$id))
+    state=list(mode=r$mode,ontology=if (custom) coll$label else a$ontology,refdata_id=ref$id,organism=orgdb$species))
   os_write_provenance(a$outdir,CX_MODULE,CX_MODULE_VERSION,canon,basename(.this),a$seed,
     inputs=c(x$inputs,if (custom) os_user_genesets_inputs(a)),outputs=c("tables/enrichment_full.csv","tables/list_definitions.csv","tables/test_families.csv","qc/qc_results.csv","draft/methods_results.md"),
-    extra=c(list(refdata=ref,mode=r$mode,software=cx_software(custom)),if (custom) list(user_gene_sets=coll$record)))
+    extra=c(list(refdata=ref,mode=r$mode,software=cx_software(custom,orgdb)),if (custom) list(user_gene_sets=coll$record)))
   if (custom) os_user_genesets_write(a$outdir,coll$record)
 },"provenance",elog)
 cat(sprintf("%d of %d rules triggered; read %s first\n",qc$n_triggered,qc$n_rules,qc$read_first))

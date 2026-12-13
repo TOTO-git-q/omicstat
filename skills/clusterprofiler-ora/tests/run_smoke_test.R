@@ -1,4 +1,4 @@
-# requires: clusterProfiler, DOSE, org.Hs.eg.db, GO.db, jsonlite, digest
+# requires: clusterProfiler, DOSE, org.Hs.eg.db, org.Mm.eg.db, GO.db, jsonlite, digest
 here <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])))
 mdir <- dirname(here); suite <- normalizePath(file.path(mdir, "..", ".."))
 source(file.path(suite, "skills", "_shared", "scripts", "module_kit.R"))
@@ -244,5 +244,67 @@ ugs_refused(check, run(c(base, "--database", "custom", "--gene-sets", ugs$low, "
 ugs_refused(check, run(c(cbase, "--outdir", file.path(tmp, "ora_custom_noprov"))), "OS_MISSING_PARAMETER", "custom: no provenance and no explicit source/version/ID type")
 ugs_refused(check, run(c(base, "--gene-sets", ugs$gmt, "--outdir", file.path(tmp, "ora_go_with_gmt"))), "OS_CONFLICTING_PARAMETERS", "custom: --gene-sets with the GO default")
 check(any(grepl("--database custom", missing_ref, fixed = TRUE)), "KEGG without a local GMT explains the user-supplied route")
+# ---- --organism mouse: org.Mm.eg.db GO and a mouse-species user GMT ----
+mm_db <- org.Mm.eg.db::org.Mm.eg.db
+mm_all <- sort(AnnotationDbi::keys(mm_db, keytype = "ENTREZID"))
+mm_universe <- mm_all[seq(1L, length(mm_all), by = 6L)]
+mm_immune <- unique(AnnotationDbi::select(mm_db, keys = "GO:0006955", keytype = "GOALL", columns = "ENTREZID")$ENTREZID)
+mm_imm_in <- sort(intersect(mm_immune, mm_universe))
+mm_other <- setdiff(mm_universe, mm_imm_in)
+# every third member plus a thin sample of non-members, so no hypergeometric P underflows to 0
+mm_selected <- c(mm_imm_in[seq(1L, length(mm_imm_in), by = 3L)], mm_other[seq(1L, length(mm_other), by = 100L)])
+mm_in <- file.path(tmp, "mm_selected.csv"); mm_bg <- file.path(tmp, "mm_eligible.csv")
+write.csv(data.frame(feature_id = mm_selected), mm_in, row.names = FALSE)
+write.csv(data.frame(feature_id = mm_universe), mm_bg, row.names = FALSE)
+mm_base <- c("--input", mm_in, "--universe", mm_bg, "--selection-rule", "mouse immune response GO:0006955 members", "--organism", "mouse")
+mmo <- file.path(tmp, "mm_go")
+z <- run(c(mm_base, "--outdir", mmo))
+check(status(z) == 0L, paste("mouse GO ORA run", paste(tail(z, 3), collapse = " | ")))
+if (status(z) == 0L) {
+  mt <- read.csv(file.path(mmo, "tables", "enrichment_full.csv"), check.names = FALSE, stringsAsFactors = FALSE)
+  md <- as.data.frame(clusterProfiler::enrichGO(gene = mm_selected, OrgDb = mm_db, keyType = "ENTREZID", ont = "BP",
+    pvalueCutoff = 1, pAdjustMethod = "BH", universe = mm_universe, qvalueCutoff = 1, minGSSize = 10, maxGSSize = 500,
+    readable = FALSE, pool = FALSE))
+  check(nrow(mt) == nrow(md) && identical(mt$ID, md$ID) && isTRUE(all.equal(mt$p.adjust, md$p.adjust, tolerance = 1e-14)),
+        sprintf("mouse: run equals direct enrichGO with org.Mm.eg.db (%d terms; first %s)", nrow(md), md$ID[1]))
+  check("GO:0006955" %in% mt$ID[mt$p.adjust < 0.05], "mouse: the GO term used to build the selection is enriched")
+  mj <- jsonlite::read_json(file.path(mmo, "results", "clusterprofiler_ora_results.json"), simplifyVector = TRUE)
+  check(identical(mj$software$org.Mm.eg.db, as.character(utils::packageVersion("org.Mm.eg.db"))) && is.null(mj$software$org.Hs.eg.db) &&
+          identical(mj$refdata$orgdb, "org.Mm.eg.db") && identical(mj$refdata$organism, "Mus musculus"),
+        "mouse: JSON software and refdata name org.Mm.eg.db and Mus musculus")
+  mdraft <- paste(readLines(file.path(mmo, "draft", "methods_results.md"), warn = FALSE), collapse = "\n")
+  check(grepl(sprintf("org.Mm.eg.db %s", utils::packageVersion("org.Mm.eg.db")), mdraft, fixed = TRUE) && !grepl("org.Hs.eg.db", mdraft, fixed = TRUE),
+        "mouse: Methods cite org.Mm.eg.db only")
+  msym <- read.csv(file.path(mmo, "tables", "gene_symbol_map.csv"), stringsAsFactors = FALSE, colClasses = "character")
+  check(mean(msym$mapping == "mapped") > 0.9 && any(grepl("[a-z]", msym$symbol[msym$mapping == "mapped"])), "mouse: symbols come from org.Mm.eg.db (mouse-case symbols)")
+}
+mm_keytype <- run(c(mm_base, "--key-type", "ENSEMBLPROT_NOT_A_TYPE", "--outdir", file.path(tmp, "mm_keytype")))
+check(status(mm_keytype) != 0L && any(grepl("OS_INVALID_PARAMETER", mm_keytype)), "mouse: unsupported key type refused against org.Mm.eg.db")
+mm_sets <- ugs_kegg_like_sets(mm_selected, setdiff(mm_universe, mm_selected))
+mm_ugs <- ugs_fixture(file.path(tmp, "mm_user_sets"), mm_sets, "ENTREZID", species = "mmu", lowfn = function(i) as.character(990000000 + i))
+mm_cu <- file.path(tmp, "mm_custom")
+z <- run(c(mm_base, "--database", "custom", "--gene-sets", mm_ugs$gmt, "--gene-sets-provenance", mm_ugs$prov, "--outdir", mm_cu))
+check(status(z) == 0L, paste("mouse custom GMT run", paste(tail(z, 3), collapse = " | ")))
+if (status(z) == 0L) ugs_check_recorded(check, mm_cu, "mouse custom ORA", length(mm_sets), species = "Mus musculus")
+hs_ugs <- ugs_fixture(file.path(tmp, "mm_human_sets"), mm_sets, "ENTREZID", species = "hsa", lowfn = function(i) as.character(990000000 + i))
+ugs_refused(check, run(c(mm_base, "--database", "custom", "--gene-sets", hs_ugs$gmt, "--gene-sets-provenance", hs_ugs$prov, "--outdir", file.path(tmp, "mm_species"))),
+            "OS_GENE_SET_SPECIES_MISMATCH", "mouse: a human GMT is refused for --organism mouse")
+# CO-01: human DOSE IDs diluted with twice as many mouse Entrez IDs and tested as
+# human -- under half of the background maps to org.Hs.eg.db, so the run is blocked.
+q1 <- read.csv(file.path(one, "qc", "qc_results.csv"), stringsAsFactors = FALSE)
+check(identical(q1$severity[q1$id == "CO-01"], "warning"), "CO-01 stays a warning for a well-mapped background")
+mm_ids <- head(setdiff(AnnotationDbi::keys(org.Mm.eg.db::org.Mm.eg.db, keytype = "ENTREZID"), universe), 2L * length(universe))
+low_bg <- file.path(tmp, "low_mapping_universe.csv")
+write.csv(data.frame(feature_id = c(universe, mm_ids)), low_bg, row.names = FALSE)
+low <- file.path(tmp, "low_mapping")
+z <- run(c("--input", input, "--universe", low_bg, "--selection-rule", "abs(DOSE geneList)>2", "--outdir", low))
+check(status(z) == 0L, paste("low-mapping run", paste(tail(z, 3), collapse = " | ")))
+if (status(z) == 0L) {
+  q <- read.csv(file.path(low, "qc", "qc_results.csv"), stringsAsFactors = FALSE)
+  co1 <- q[q$id == "CO-01", ]
+  check(nrow(co1) == 1L && co1$severity == "blocker" && isTRUE(as.logical(co1$blocking)) &&
+        grepl("--organism", co1$action, fixed = TRUE) && grepl("--key-type", co1$action, fixed = TRUE),
+        paste("CO-01 blocks when under half of the IDs map to the OrgDb:", co1$evidence))
+}
 check(!file.exists(file.path(suite, "Rplots.pdf")), "no Rplots.pdf")
 if (length(fail)) quit(status = 1) else cat("SMOKE PASSED\n")

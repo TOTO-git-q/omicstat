@@ -6,6 +6,7 @@
   "entry": "scripts/run_scanvi_annotate.py",
   "version": "1.0.0",
   "qc_prefix": "VA",
+  "primary_package": "scvi-tools",
   "engine_packages": [
     "anndata",
     "scvi-tools"

@@ -20,7 +20,7 @@ Locked defaults are captured in `scripts/calls_registry.json`; tutorial examples
 | `--cluster-col` | no scientific default; consult L1 tutorial example | yes | `none` |
 | `--max-epochs` | no scientific default; consult L1 tutorial example | yes | `max_epochs` |
 | `--n-neighbors` | no scientific default; consult L1 tutorial example | yes | `none` |
-| `--n-latent` | required unless --latent-from-run (scvi-tools 1.5.1 default 10; harmonization tutorial 30) | no / conditional | `n_latent` |
+| `--n-latent` | `30` (harmonization tutorial value; scvi-tools 1.5.1 package default 10; ignored with --latent-from-run) | no | `n_latent` |
 | `--batch-size` | 128 | no | `batch_size` |
 | `--min-dist` | 0.5 | no | `none` |
 | `--features-file` | None | no | `none` |
@@ -29,7 +29,7 @@ Locked defaults are captured in `scripts/calls_registry.json`; tutorial examples
 | `--categorical-covariate-keys` | `None` (scvi.model.SCVI.setup_anndata.categorical_covariate_keys; list) | no | `categorical_covariate_keys` |
 | `--continuous-covariate-keys` | `None` (scvi.model.SCVI.setup_anndata.continuous_covariate_keys; list) | no | `continuous_covariate_keys` |
 | `--n-hidden` | `128` (scvi.model.SCVI.n_hidden; value) | no | `n_hidden` |
-| `--n-layers` | `1` (scvi.model.SCVI.n_layers; value) | no | `n_layers` |
+| `--n-layers` | `2` (harmonization tutorial value; scvi-tools 1.5.1 package default 1) | no | `n_layers` |
 | `--dropout-rate` | `0.1` (scvi.model.SCVI.dropout_rate; value) | no | `dropout_rate` |
 | `--dispersion` | `gene` (scvi.model.SCVI.dispersion; value; gene\|gene-batch\|gene-label\|gene-cell) | no | `dispersion` |
 | `--gene-likelihood` | `zinb` (scvi.model.SCVI.gene_likelihood; value; zinb\|nb\|poisson\|normal) | no | `gene_likelihood` |
@@ -56,6 +56,6 @@ Locked defaults are captured in `scripts/calls_registry.json`; tutorial examples
 
 Structured options accept JSON objects/lists, not Python expressions. `--groups` accepts `all` or a JSON list of cluster names; `--mask-var` names a Boolean var column. Optional numeric values omitted mean the locked `None`. Boolean options use `on`/`off` (and `none` where the API allows it). Partition types name supported leidenalg classes and require a compatible native Leiden implementation. Actual converted native arguments are recorded in the result summary and Methods.
 
-## Named tutorial configuration (owner adjudication 2026-10-11)
+## Tutorial architecture defaults
 
-The scvi-tools harmonization tutorial builds the model with `n_layers=2, n_latent=30, gene_likelihood="nb"`, states that these parameters are non-default and that they generally perform well on integration tasks. In this module that triple is a named, optional configuration, not a default: `--n-layers` stays at the locked scvi-tools 1.5.1 value `1`, `--gene-likelihood` stays `zinb`, and `--n-latent` has no default (it is required whenever the model is trained and is not needed with `--latent-from-run`). To follow the tutorial, pass `--n-layers 2 --n-latent 30 --gene-likelihood nb` explicitly. Literature counts that report 2 layers largely restate this tutorial and are not used to change a default.
+The scvi-tools harmonization tutorial builds the model with `n_layers=2, n_latent=30, gene_likelihood="nb"`, states that these parameters are non-default and that they generally perform well on integration tasks. In this module `--n-layers` defaults to `2` and `--n-latent` to `30` (`--n-latent` is ignored with `--latent-from-run`); `--gene-likelihood` stays `zinb`. To reproduce the tutorial exactly, also pass `--gene-likelihood nb`. Pass `--n-layers 1 --n-latent 10` to use the scvi-tools package defaults.

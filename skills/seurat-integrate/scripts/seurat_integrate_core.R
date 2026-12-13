@@ -3,10 +3,17 @@ seurat_integrate_compute <- function(x,a) {
  batches <- strsplit(a[["batch-col"]],",",fixed=TRUE)[[1]]
  if(!all(batches %in% names(x[[]]))) os_seurat_fail("OS_MISSING_COLUMN","Missing explicit batch covariate.")
  assay <- x@misc$omicstat_state$assay
- reduction <- if(a$method=="HarmonyIntegration") os_seurat_option(a,"integrate-new-reduction","harmony") else "harmony"
+ anchor_route <- a$method %in% c("CCAIntegration","RPCAIntegration")
+ reduction <- if(a$method=="CCAIntegration") os_seurat_option(a,"integrate-new-reduction","integrated.cca") else if(a$method=="RPCAIntegration") os_seurat_option(a,"integrate-new-reduction","integrated.rpca") else if(a$method=="HarmonyIntegration") os_seurat_option(a,"integrate-new-reduction","harmony") else "harmony"
  before <- SeuratObject::Embeddings(x[["umap"]]); x$cluster_unintegrated <- as.character(x$cluster)
  if(a$method=="RunHarmony") {
   x <- harmony::RunHarmony(object=x, reduction.use="pca", dims.use=seq_len(a$dims), reduction.save="harmony", project.dim=identical(a[["harmony-project-dim"]],"TRUE"), group.by.vars=batches, theta=a$theta, lambda=a$lambda, sigma=a$sigma, nclust=os_seurat_option(a,"harmony-nclust",NULL), max_iter=a[["max-iter"]], early_stop=os_seurat_option(a,"harmony-early-stop",TRUE), ncores=os_seurat_option(a,"harmony-ncores",1), verbose=FALSE, .options=harmony::harmony_options(alpha=os_seurat_option(a,"harmony-options-alpha",0.2), tau=os_seurat_option(a,"harmony-options-tau",0), block.size=os_seurat_option(a,"harmony-options-block-size",0.05), max.iter.cluster=os_seurat_option(a,"harmony-options-max-iter-cluster",4), epsilon.cluster=os_seurat_option(a,"harmony-options-epsilon-cluster",0.001), epsilon.harmony=os_seurat_option(a,"harmony-options-epsilon-harmony",0.01), batch.prop.cutoff=os_seurat_option(a,"harmony-options-batch-prop-cutoff",1e-05)))
+ } else if(anchor_route) {
+  if(length(batches)!=1L) os_seurat_fail("OS_INVALID_PARAMETER","CCAIntegration and RPCAIntegration use one explicit layer grouping column; RunHarmony supports multiple covariates.")
+  if(assay!="RNA") os_seurat_fail("OS_INVALID_PARAMETER","Layer integration currently requires a LogNormalize RNA upstream; use RunHarmony for SCT.")
+  x[[assay]] <- split(x[[assay]],f=x[[batches]][,1])
+  x <- Seurat::IntegrateLayers(orig.reduction="pca", assay=assay, features=NULL, layers=NULL, scale.layer="scale.data", object=x, method=if(a$method=="CCAIntegration") Seurat::CCAIntegration else Seurat::RPCAIntegration, new.reduction=reduction, dims=seq_len(a$dims), k.filter=os_seurat_option(a,"integrate-k-filter",NA), k.weight=os_seurat_option(a,"integrate-k-weight",100), k.anchor=os_seurat_option(a,"integrate-k-anchor",5), k.score=os_seurat_option(a,"integrate-k-score",30), verbose=FALSE)
+  x <- SeuratObject::JoinLayers(object=x,assay=assay,layers=NULL,new=NULL)
  } else {
   if(length(batches)!=1L) os_seurat_fail("OS_INVALID_PARAMETER","HarmonyIntegration uses one explicit layer grouping column; RunHarmony supports multiple covariates.")
   if(assay!="RNA") os_seurat_fail("OS_INVALID_PARAMETER","Layer integration currently requires a LogNormalize RNA upstream; use RunHarmony for SCT.")
@@ -21,9 +28,10 @@ seurat_integrate_compute <- function(x,a) {
  coords <- SeuratObject::Embeddings(x[[reduction]])
  md <- data.frame(cell=colnames(x),x[[]],check.names=FALSE)
  tab <- as.data.frame(table(batch=interaction(x[[]][batches],drop=TRUE),cluster=x$cluster)); names(tab)[3] <- "n_cells"
- details <- sprintf("n=%d cells; harmony %s, route=%s, batch=%s, first %d PCs, sigma=%g, max_iter=%d, neighbor k=%d, resolution=%g; only the reduction is corrected; raw RNA is retained.",ncol(x),as.character(utils::packageVersion("harmony")),a$method,a[["batch-col"]],ncol(coords),a$sigma,a[["max-iter"]],a$neighbors,a$resolution)
+ details <- if(anchor_route) sprintf("n=%d cells; Seurat %s, route=%s, batch=%s, first %d PCs, k.anchor=%s, k.score=%s, k.weight=%s, neighbor k=%d, resolution=%g; only the reduction is corrected; raw RNA is retained.",ncol(x),as.character(utils::packageVersion("Seurat")),a$method,a[["batch-col"]],ncol(coords),format(os_seurat_option(a,"integrate-k-anchor",5)),format(os_seurat_option(a,"integrate-k-score",30)),format(os_seurat_option(a,"integrate-k-weight",100)),a$neighbors,a$resolution) else sprintf("n=%d cells; harmony %s, route=%s, batch=%s, first %d PCs, sigma=%g, max_iter=%d, neighbor k=%d, resolution=%g; only the reduction is corrected; raw RNA is retained.",ncol(x),as.character(utils::packageVersion("harmony")),a$method,a[["batch-col"]],ncol(coords),a$sigma,a[["max-iter"]],a$neighbors,a$resolution)
  st$integration_pcs <- ncol(coords)
  if(ncol(coords) != a$dims) details <- paste(details,sprintf("The neighbor graph and UMAP used the first %d corrected dimensions.",a$dims))
  if(a$method=="RunHarmony") details <- paste(details,"Resolved RunHarmony project.dim =",st$project.dim)
- list(object=x,state=st,tables=list(cell_metadata=md,harmony=data.frame(cell=rownames(coords),coords),batch_clusters=tab),embeddings=list(before=before,after=SeuratObject::Embeddings(x[["umap"]])),details=details)
+ emb_tables <- list(cell_metadata=md); emb_tables[[if(anchor_route) "integrated_embeddings" else "harmony"]] <- data.frame(cell=rownames(coords),coords); emb_tables$batch_clusters <- tab
+ list(object=x,state=st,tables=emb_tables,embeddings=list(before=before,after=SeuratObject::Embeddings(x[["umap"]])),details=details)
 }

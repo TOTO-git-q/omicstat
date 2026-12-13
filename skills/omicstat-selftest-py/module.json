@@ -6,6 +6,7 @@
   "entry": "scripts/run_omicstat_selftest_py.py",
   "version": "1.0.0",
   "qc_prefix": "PY",
+  "primary_package": "omicstat",
   "engine_packages": [],
   "refdata": [],
   "handoff": {

@@ -6,6 +6,7 @@
   "entry": "scripts/run_scran_markers.R",
   "version": "1.0.0",
   "qc_prefix": "XM",
+  "primary_package": "scran",
   "engine_packages": [
     "scran",
     "BiocParallel"

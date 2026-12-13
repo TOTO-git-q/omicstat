@@ -6,6 +6,7 @@
   "entry": "scripts/run_scater_qc.R",
   "version": "1.0.0",
   "qc_prefix": "XQ",
+  "primary_package": "scuttle",
   "engine_packages": [
     "scuttle",
     "BiocParallel"

@@ -7,6 +7,7 @@ GV_MODULE_VERSION <- "1.1.0"
 # with OS_OWNER_DECISION_PENDING before any computation (run_gsva_score.R).
 
 gsva_score_kernel <- function(a, mat) {
+  if (identical(a$method, "ssgsea")) return("not applicable (ssGSEA)")
   if (a$kcdf != "auto") return(a$kcdf)
   if (ncol(mat) >= 200L) return("none")
   if (a[["input-scale"]] == "counts") return("Poisson")
@@ -39,7 +40,8 @@ gsva_score_set_table <- function(sets, mat, constant, used_sets, a) {
             ifelse(n_filt < a[["min-size"]] & n_ids >= a[["min-size"]],
                    sprintf("fewer than %d members after GSVA removed constant-expression rows (filterRows)", a[["min-size"]]),
             ifelse(n_filt < a[["min-size"]], sprintf("fewer than %d members match expression feature IDs", a[["min-size"]]),
-            ifelse(n_filt > a[["max-size"]], sprintf("more than %d members after ID intersection and constant-row removal", a[["max-size"]]),
+            ifelse(n_filt > a[["max-size"]], sprintf(if (identical(a$method, "ssgsea")) "more than %d members after ID intersection" else
+                                                      "more than %d members after ID intersection and constant-row removal", a[["max-size"]]),
                    "not returned by GSVA")))))
   data.frame(term_id = ids, n_collection = unname(n_coll), n_matched_ids = unname(n_ids),
              n_after_constant_filter = unname(n_filt), n_used_by_gsva = unname(n_used),
@@ -48,13 +50,20 @@ gsva_score_set_table <- function(sets, mat, constant, used_sets, a) {
 }
 
 gsva_score_compute <- function(mat, collection, a) {
-  constant <- gsva_score_constant_rows(mat)
+  ssgsea <- identical(a$method, "ssgsea")
+  # ssGSEA (GSVA 2.6.6 ssgseaParam) has no filterRows; constant rows stay in the ranking.
+  constant <- if (ssgsea) character(0) else gsva_score_constant_rows(mat)
   kept_genes <- setdiff(rownames(mat), constant)
   size <- lengths(lapply(collection$sets, function(s) intersect(unique(as.character(s)), kept_genes)))
   if (!any(size >= a[["min-size"]] & size <= a[["max-size"]]))
     stop("OS_EMPTY_DATA: no set remains after gene ID intersection, constant-row removal and size filtering.", call. = FALSE)
   set.seed(a$seed)
-  param <- GSVA::gsvaParam(exprData = mat, geneSets = collection$sets,
+  param <- if (ssgsea) GSVA::ssgseaParam(exprData = mat, geneSets = collection$sets,
+                           assay = NA_character_, annotation = NULL,
+                           minSize = a[["min-size"]], maxSize = a[["max-size"]],
+                           alpha = a[["ssgsea-alpha"]], normalize = identical(a[["ssgsea-normalize"]], "true"),
+                           checkNA = "auto", use = "everything", ondisk = "auto", verbose = FALSE) else
+    GSVA::gsvaParam(exprData = mat, geneSets = collection$sets,
                            assay = NA_character_, annotation = NULL,
                            minSize = a[["min-size"]], maxSize = a[["max-size"]],
                            kcdf = a$kcdf, kcdfNoneMinSampleSize = 200,

@@ -1,7 +1,7 @@
 {
  "schema": "omicstat.method-map.v1",
- "source_path": "skills/*/module.json; skills/omicstat/SKILL.md section 1",
- "source_sha256": "d950be7cb4b40c407240288aafde1c943cb5a98f62d8409a56419589b2000729",
+ "source_path": "skills/*/module.json; skills/omicstat/registry.json",
+ "source_sha256": "0d9bf670cc048aa1a5809b7514e2424c2b19f34f5d75680812a448a7e1962d20",
  "plan_sha256": "736ade745fe11f68445b43b02797c2f014845c640e7e9cbdc28def58338c989d",
  "order_rule": "Accepted reference-enabled module.json records in reference.order; historical targets retain their order. Deployment must reconcile the stored method-map cursor.",
  "modules": [

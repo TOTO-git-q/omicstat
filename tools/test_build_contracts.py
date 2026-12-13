@@ -26,6 +26,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'mcp'))
 from module_seal import verify_module_seal
+sys.path.insert(0, str(ROOT))
+from omicstat_core import runner
 import capture_locked_defaults
 
 
@@ -36,6 +38,7 @@ def server_functions(*names):
     namespace = {'os': os, 'subprocess': subprocess, '_dt': datetime,
                  'Dict': typing.Dict, 'List': typing.List, 'Optional': typing.Optional,
                  'IS_WINDOWS': os.name == 'nt', 'NATIVE_ENV': '/unused/native.json',
+                 'runner': runner, 'SUITE': str(ROOT), 'WORKSPACE': str(ROOT), 'RUNS_ROOT': '/unused/runs',
                  'log': logging.getLogger('source-function-test')}
     exec(compile(ast.Module(body=selected, type_ignores=[]), 'server.py:selected-functions', 'exec'), namespace)
     return namespace
@@ -175,7 +178,7 @@ class InvocationTests(unittest.TestCase):
         self.assertEqual(ns['_tool_for']('run_limma_camera.R'), 'Rscript')
 
     def test_exec_passes_run_id_and_closes_protocol_stdin(self):
-        ns = server_functions('_engine_env', '_kill_tree', '_exec')
+        ns = server_functions('_engine_env', '_exec')
         with tempfile.TemporaryDirectory() as folder:
             command = [sys.executable, '-c', 'import os,sys,json;print(json.dumps([os.getenv("OMICSTAT_RUN_ID"),sys.stdin.read()]))']
             code, out, err, duration, timed_out = ns['_exec'](command, folder, 15, 'container',

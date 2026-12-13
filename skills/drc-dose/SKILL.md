@@ -1,39 +1,46 @@
 ---
 name: drc-dose
-description: >
-  Independent biological-unit dose-response estimation. Candidate only; explicit declarations and development-mode are required.
+description: Estimate dose-response curves and effective doses from independent biological units with a prespecified three- or four-parameter log-logistic model.
+modality: [bench_stats]
+lane: R
+empirical_hits: 0
 ---
+## When to Use / Do Not Use
+- Use: one response per biological unit and dose, with untransformed nonnegative doses and a prespecified model.
+- Use: effective doses (ED10, ED50 and so on) at declared response levels with intervals.
+- Do not use: standard curves that predict unknown samples (use `drc-calibrate`).
+- Do not use: repeated measurements per subject across doses (use `nlme-dose`).
 
-# drc-dose
+## Canonical Pipeline Position
+`(start)` --(curated response CSV)--> **drc-dose** --(effect_table)--> report
+Pipelines: `CP-011-bench_stats-core`
 
-## When to use / when not
-Independent biological-unit dose-response estimation. Candidate development use only. Do not interpret exploratory fixture runs as clinical evidence or production acceptance. See the source-science limitations in references/source-evidence/SKILL.md.
+## Key Parameters & Empirical Defaults
+| Flag | Default | Empirical consensus | Guidance |
+|---|---|---|---|
+| `--response` / `--dose` / `--unit` | required | - | response, untransformed dose and unique biological-unit columns |
+| `--dose-unit` | required | - | measurement unit of the dose |
+| `--model` | required | - | LL3 or LL4, fixed beforehand |
+| `--response-levels` | required | - | comma-separated ED levels |
+| `--response-type` | required | - | relative or absolute reading of the levels |
+| `--reference` | required | - | control or upper reference of the ED |
+| `--ci-level` | required | - | confidence level |
 
-## Input requirements
-A real StudyContract JSON is required; the engine computes its byte SHA256. Declare biological units, design, scale, reference and multiplicity before inspecting significance. Technical repeats never increase biological sample size. See references/parameters.md and tests/acceptance.json.
-
-## Run
-Run from the module directory with a new output directory. A prior run can be replayed with --spec and a different --outdir. Required scientific options have no inferred defaults.
-
-```sh
-Rscript scripts/run_drc_dose.R --input /path/to/fixtures/elisa_curated.csv --response OD --dose dose --unit biological_id --dose-unit ng/mL --model LL4 --response-levels 10,50,90 --response-type relative --reference control --ci-level .95 --study-contract /path/to/fixtures/contract.json --development-mode --seed 20261015 --outdir /path/to/new-run
+## Minimal Calling Example
+```json
+{"module": "drc-dose", "engine": "container", "args": {"input": "/workspace/curated.csv", "response": "OD", "dose": "dose", "unit": "biological_id", "dose-unit": "ng/mL", "model": "LL4", "response-levels": "10,50,90", "response-type": "relative", "reference": "control", "ci-level": 0.95, "seed": 20260925, "development-mode": true}}
 ```
 
-## What gets produced
-Tables, typed candidate handoff, provenance and replay specification, QC and shared figures. Native model objects stay quarantined. The current module is candidate, with golden/seal stages deferred_by_owner.
+## Guardrails & Refusals
+- `OS_MODULE_UNSEALED`: `--development-mode` is not given.
+- `OS_INVALID_INPUT`: a biological unit appears more than once.
+- `OS_CONTRACT_MISMATCH`: the bound study contract digest does not match the contract file.
+- `OS_UNKNOWN_FLAG`: a flag that the module does not declare.
+- Trap: log-transforming the dose before fitting; the model expects the untransformed dose.
 
-## Reading the results
-Read QC first. Report effect direction, confidence interval, biological n and multiplicity family. Printed anchors are in tests/anchors.json with absolute tolerances and explicit scope; original obtained/pass fields are not reused as current test results.
-
-## When a QC rule fires
-Any blocker prevents manuscript inference. Resolve input/design problems upstream; never bypass them or relabel technical repeats. tests/refusals.csv binds typed nonzero entry-point refusals.
-
-## Known limitations
-No owner visual/scientific acceptance or production seal. Cloud developer package versions may differ from the original R4.6.1 image. Historical source evidence is archived with its commit and is not fresh acceptance. The 24 canonical table comparison requires the independently preserved evidenceH manifest; absence is a blocked gate, not a pass.
-
-## Reference files
-- references/parameters.md: declared CLI interface
-- installed_api.json and scripts/calls_registry.json: source candidate API evidence
-- tests/anchors.json, tests/acceptance.json, tests/refusals.csv: executable checks
-- references/source-evidence/provenance.json: exact source snapshot provenance
-- ../_shared/STUDY_CONTRACT.md: shared byte/hash contract
+## Outputs & Figures
+- `tables/parameters.csv`: curve parameters with intervals.
+- `tables/effect_table.csv`: effective doses with intervals.
+- `tables/curve_predictions.csv`: fitted curve over the dose range.
+- `tables/curve_residuals.csv`: residuals per observation.
+- Figures: dose-response curve, effective doses, residuals, zero-dose controls.

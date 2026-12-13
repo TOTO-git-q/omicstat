@@ -9,6 +9,7 @@
 | `--outdir` | (required) | directory | output location |
 | `--spec` | none | JSON path | replay resolved arguments |
 | `--id-column` | feature_id | column name | same identifier type in both CSVs |
+| `--organism` | human | human, mouse | human uses org.Hs.eg.db, mouse uses org.Mm.eg.db for GO, symbols and the GMT species check; offline KEGG for mouse is not bundled |
 | `--key-type` | ENTREZID | OrgDb key type | must match gene IDs |
 | `--database` | GO | GO, KEGG, MSigDB, Reactome, custom | registered GO, or custom for a user-supplied `--gene-sets` GMT; KEGG, MSigDB and Reactome are not bundled and refuse with the user-supplied route in the message |
 | `--ontology` | BP | BP, CC, MF, ALL | S1 P-1 |

@@ -1,52 +1,47 @@
 ---
 name: seurat-qc
-description: >
-  Run seurat-qc and produce audited single-cell tables, figures and a Methods/Results draft.
-  Use for Seurat qc, 单细胞, 质控, 聚类, 整合, marker or 模块打分 as appropriate.
-  NOT for condition-level differential inference (use muscat-pseudobulk) or a Bioconductor front end (use scater-qc or scran-cluster).
+description: Filter raw single-cell counts into a QC-complete Seurat object using explicit gene, count and mitochondrial limits.
+modality: [multiomics, scrnaseq]
+lane: R
+empirical_hits: 316
 ---
-# seurat-qc
+## When to Use / Do Not Use
+- Use: raw count matrix (10x directory, RDS or CSV) for a Seurat-lane study, before any normalization.
+- Use: several samples in one matrix with a cell metadata table holding `cell` and `sample` columns (`--metadata`).
+- Do not use: an AnnData or h5ad front end (use `scanpy-qc`) or a SingleCellExperiment front end (use `scater-qc`).
+- Do not use: normalized or batch-corrected values; QC needs raw integer counts.
 
-## When to use / when not
-Use for the qc stage of a Seurat chain. Keep one front-end ecosystem. Condition inference uses muscat-pseudobulk; cell proportions use speckle-propeller.
+## Canonical Pipeline Position
+`(start)` --(raw counts)--> **seurat-qc** --(Seurat)--> `seurat-cluster`
+Pipelines: `CP-001-scrnaseq-core/seurat`, `CP-051-multiomics-core`
 
-## Input requirements
-QC receives raw integer counts; other modules receive --from-run from seurat-qc / seurat-cluster as applicable, or an unmodified Seurat RDS carrying the same chain state. Cell/sample identifiers must match exactly.
+## Key Parameters & Empirical Defaults
+| Flag | Default | Empirical consensus | Guidance |
+|---|---|---|---|
+| `--organism` / `--feature-type` | required | - | declare species and identifier type; never inferred |
+| `--mito-pattern` | required | - | regex for mitochondrial genes, e.g. `^MT-` for human symbols |
+| `--max-mito` | required | 10 (66) | strict upper percent limit; tissue dependent, state it |
+| `--min-features` | required | 200 (66) | lower detected-gene limit per cell; state it |
+| `--max-features` | required | 8000 (16) | upper detected-gene limit per cell; state it |
+| `--min-counts` / `--max-counts` | required | - | library-size limits per cell |
+| `--min-cells` | required | 3 (32) | genes kept when detected in this many cells; state it |
+| `--create-min-features` | required | - | feature floor applied when the object is created |
 
-## Run
-```bash
-Rscript scripts/run_seurat_qc.R --help
+## Minimal Calling Example
+```json
+{"module": "seurat-qc", "engine": "container", "args": {"input": "/workspace/data/filtered_feature_bc_matrix", "organism": "Homo_sapiens", "feature-type": "symbol", "mito-pattern": "^MT-", "min-cells": 3, "create-min-features": 200, "min-features": 200, "max-features": 8000, "min-counts": 500, "max-counts": 1000000000, "max-mito": 10}}
 ```
-Supply --input or the supported --from-run and --outdir plus required scientific parameters listed in references/parameters.md. --spec replays resolved parameters; explicit flags override it. MCP registration awaits independent S3.
 
-## What gets produced
-Tables under tables/, standard PDF/PNG figures with captions and figure_spec, draft/methods_results.md, qc/qc_results.csv, qc/engine_warnings.csv, results/results.json, provenance/resolved_spec.json and objects/handoff.json with hashed Seurat, cell metadata and colour registry.
+## Guardrails & Refusals
+- `OS_MITO_FEATURES`: `--mito-pattern` matches no gene in the input.
+- `OS_INVALID_PARAMETER`: a lower limit is not below its upper limit.
+- `OS_QC_BLOCKER`: no cell remains under the stated limits; no draft is written.
+- `OS_SAMPLE_MISMATCH`: metadata cells differ from the count matrix columns.
+- Trap: copying limits from another tissue; every limit here is a study choice, not a default.
 
-## Reading the results
-Read QC and the full audited tables first. Descriptive cell-level results do not establish condition differences. Every threshold and input state is recorded in the draft and provenance.
-
-## When a QC rule fires
-Rules SQ-01..03 are sourced in references/qc-rules.md. Input blockers stop before a draft.
-
-## Known limitations
-Independent S3 acceptance is pending. No automatic doublet removal, annotation, gene synonym lookup, gene-set thresholding or condition inference. Scientific thresholds and dimensions need explicit prespecification. Spatial scoring applicability is an owner evidence question, not an inferred suite policy.
-
-## Reference files
-See references/method-basis.md, parameters.md, qc-rules.md, reporting-templates.md and troubleshooting.md.
-
-## Choosing options / 待裁决
-
-Choose QC limits from per-sample feature/count/mitochondrial distributions and study biology; choose the mitochondrial pattern for the declared species and identifiers. All creation/retention thresholds are explicit; limits are recorded even when outside the axes. Missing mitochondrial features require explicit missing-mito=zero; this is appropriate only when the feature list lacks those genes, not evidence of mitochondrial quality.
-
-Before choosing `--organism`, call `reference_advise(module='seurat-qc', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--feature-type`, call `reference_advise(module='seurat-qc', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--mito-pattern`, call `reference_advise(module='seurat-qc', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--min-cells`, call `reference_advise(module='seurat-qc', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--create-min-features`, call `reference_advise(module='seurat-qc', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--min-features`, call `reference_advise(module='seurat-qc', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--max-features`, call `reference_advise(module='seurat-qc', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--min-counts`, call `reference_advise(module='seurat-qc', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--max-counts`, call `reference_advise(module='seurat-qc', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--max-mito`, call `reference_advise(module='seurat-qc', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-
-See references/options.md for every option, locked defaults, tutorial examples and S0 parameter keys. Alternative native routes may need additional locked packages; package errors are captured.
+## Outputs & Figures
+- `tables/cell_qc.csv`: per-cell QC metrics used by the filters.
+- `tables/filter_flow.csv`: cells and genes left after each filter.
+- `objects/seurat.rds` and `objects/handoff.json`: filtered Seurat object and its handoff record.
+- `qc/qc_results.csv`: QC rule results.
+- Figures: qc_metrics, qc_scatter_nFeature_RNA, qc_scatter_percent.mt.

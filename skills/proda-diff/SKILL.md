@@ -1,39 +1,47 @@
 ---
 name: proda-diff
-description: >
-  Two-group protein abundance with probabilistic dropout. Candidate only; explicit declarations and development-mode are required.
+description: Test two-group protein abundance with proDA, which models intensity-dependent dropout probabilistically and imputes nothing, on a protein-by-sample matrix.
+modality: [proteomics]
+lane: R
+empirical_hits: 1
 ---
+## When to Use / Do Not Use
+- Use: a protein-by-sample intensity matrix with many missing values that depend on abundance.
+- Use: two groups of independent biological samples, one prespecified contrast.
+- Do not use: feature-level label-free MS tables with a replicate design (use `msstats-diff`).
+- Do not use: a complete normalized matrix without dropout (use `limma-array` or `omicstat-intensity-diff`).
 
-# proda-diff
+## Canonical Pipeline Position
+`(start)` --(matrix and samples files)--> **proda-diff** --(feature_table)--> `clusterprofiler-ora`
+Pipelines: `CP-026-proteomics-core`
 
-## When to use / when not
-Two-group protein abundance with probabilistic dropout. Candidate development use only. Do not interpret exploratory fixture runs as clinical evidence or production acceptance. See the source-science limitations in references/source-evidence/SKILL.md.
+## Key Parameters & Empirical Defaults
+| Flag | Default | Empirical consensus | Guidance |
+|---|---|---|---|
+| `--bio-col` | required | - | column of unique independent biological sample IDs |
+| `--input-scale` | required | - | linear or log2; declared, never inferred |
+| `--zero-policy` | required | - | linear zeros become missing; log2 zeros are observed |
+| `--normalization` | required | - | none or median |
+| `--reference` / `--target` | required | - | conditions of the contrast; fix before seeing results |
+| `--feature-id-type` | required | - | declared protein identifier namespace |
+| `--alpha` | 0.05 | - | BH display threshold; it does not refit |
+| `--development-mode` | off | - | explicit run switch; without it the run stops |
 
-## Input requirements
-A real StudyContract JSON is required; the engine computes its byte SHA256. Declare biological units, design, scale, reference and multiplicity before inspecting significance. Technical repeats never increase biological sample size. See references/parameters.md and tests/acceptance.json.
-
-## Run
-Run from the module directory with a new output directory. A prior run can be replayed with --spec and a different --outdir. Required scientific options have no inferred defaults.
-
-```sh
-Rscript scripts/run_proda_diff.R --matrix /path/to/fixtures/proteins.csv --samples /path/to/fixtures/samples.csv --sample-col sample --bio-col biological_id --condition condition --reference Condition_1 --target Condition_2 --input-scale log2 --zero-policy observed --normalization none --feature-id-type simulation --study-contract /path/to/fixtures/contract.json --development-mode --seed 20261015 --outdir /path/to/new-run
+## Minimal Calling Example
+```json
+{"module": "proda-diff", "engine": "container", "args": {"matrix": "/workspace/proteins.csv", "samples": "/workspace/samples.csv", "bio-col": "biological_id", "reference": "control", "target": "treated", "input-scale": "log2", "zero-policy": "observed", "normalization": "none", "feature-id-type": "UniProt", "development-mode": true}}
 ```
 
-## What gets produced
-Tables, typed candidate handoff, provenance and replay specification, QC and shared figures. Native model objects stay quarantined. The current module is candidate, with golden/seal stages deferred_by_owner.
+## Guardrails & Refusals
+- `OS_MODULE_UNSEALED`: `--development-mode` is not given.
+- `OS_PSEUDOREPLICATION`: duplicated biological IDs, or a group with fewer than two independent samples.
+- `OS_INVALID_DESIGN`: missing condition or identifiers, or groups other than the declared two.
+- `OS_ZERO_SEMANTICS`: observed log2 zeros in a complete matrix, which proDA would turn into missing values.
+- Trap: declaring the wrong scale or zero policy; zero means missing in linear data and a value in log2 data.
 
-## Reading the results
-Read QC first. Report effect direction, confidence interval, biological n and multiplicity family. Printed anchors are in tests/anchors.json with absolute tolerances and explicit scope; original obtained/pass fields are not reused as current test results.
-
-## When a QC rule fires
-Any blocker prevents manuscript inference. Resolve input/design problems upstream; never bypass them or relabel technical repeats. tests/refusals.csv binds typed nonzero entry-point refusals.
-
-## Known limitations
-No owner visual/scientific acceptance or production seal. Cloud developer package versions may differ from the original R4.6.1 image. Historical source evidence is archived with its commit and is not fresh acceptance. The 24 canonical table comparison requires the independently preserved evidenceH manifest; absence is a blocked gate, not a pass.
-
-## Reference files
-- references/parameters.md: declared CLI interface
-- installed_api.json and scripts/calls_registry.json: source candidate API evidence
-- tests/anchors.json, tests/acceptance.json, tests/refusals.csv: executable checks
-- references/source-evidence/provenance.json: exact source snapshot provenance
-- ../_shared/STUDY_CONTRACT.md: shared byte/hash contract
+## Outputs & Figures
+- `tables/feature_table.csv`: one row per protein (log2fc, pvalue, padj, filtered_reason).
+- `tables/engine_full.csv`: full proDA test table.
+- `tables/fitted_log2_matrix.csv`: the log2 matrix given to proDA.
+- `draft/analysis_audit.md`: settings and convergence of the run.
+- Figures: volcano.

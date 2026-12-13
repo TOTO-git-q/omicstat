@@ -16,6 +16,7 @@ observed literature values are context, never automatic defaults.
 | `--outdir` | (required) | yes | none |
 | `--spec` | none | no | none |
 | `--id-column` | feature_id | no | none |
+| `--organism` | human | no | none |
 | `--key-type` | ENTREZID | no | none |
 | `--database` | GO | no | gene_set_db |
 | `--ontology` | BP | no | gene_set_db |

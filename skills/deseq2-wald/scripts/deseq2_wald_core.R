@@ -74,11 +74,16 @@ dw_display_filter <- function(ft, alpha, lfc_filter) {
   ft[keep, , drop = FALSE]
 }
 
-dw_design <- function(st, condition, reference, target, covariates) {
+dw_design <- function(st, condition, reference, target, covariates, sv_cols = character(0)) {
   lv <- dw_check_design_args(st, condition, reference, target, covariates)
-  .dw_check_names(c(condition, covariates), "column name")
+  .dw_check_names(c(condition, covariates, sv_cols), "column name")
   .dw_check_names(lv, sprintf("'%s'", condition))
   cd <- data.frame(row.names = rownames(st))
+  for (sv in sv_cols) {
+    v <- suppressWarnings(as.numeric(st[[sv]]))
+    if (anyNA(v) || any(!is.finite(v))) stop(sprintf("OS_INVALID_DESIGN: surrogate variable '%s' has missing or non-numeric values.", sv), call. = FALSE)
+    cd[[sv]] <- v
+  }
   for (cv in covariates) {
     v <- st[[cv]]
     if (anyNA(v)) stop(sprintf("OS_INVALID_DESIGN: covariate '%s' has missing values.", cv), call. = FALSE)
@@ -86,7 +91,7 @@ dw_design <- function(st, condition, reference, target, covariates) {
     cd[[cv]] <- factor(v, levels = sort(unique(v), method = "radix"))
   }
   cd[[condition]] <- stats::relevel(factor(st[[condition]], levels = lv), ref = reference)
-  terms <- c(covariates, condition)
+  terms <- c(sv_cols, covariates, condition)
   ftxt <- paste("~", paste(terms, collapse = " + "))
   mm <- stats::model.matrix(stats::as.formula(ftxt), data = cd)
   if (qr(mm)$rank < ncol(mm)) {
@@ -108,7 +113,7 @@ dw_prefilter <- function(mat, group, reference, target, min_count, min_samples) 
 }
 
 deseq2_wald_compute <- function(mat, st, a) {
-  des <- dw_design(st, a$condition, a$reference, a$target, a$covariates)
+  des <- dw_design(st, a$condition, a$reference, a$target, a$covariates, a$sv_cols)
   cd <- des$coldata
   pf <- dw_prefilter(mat, as.character(cd[[a$condition]]), a$reference, a$target, a[["min-count"]], a[["min-samples"]])
   if (sum(pf$keep) < 2) stop(sprintf("OS_DEGENERATE: only %d feature(s) pass the pre-filter (count >= %d in >= %d samples).", sum(pf$keep), a[["min-count"]], pf$min_samples_used), call. = FALSE)

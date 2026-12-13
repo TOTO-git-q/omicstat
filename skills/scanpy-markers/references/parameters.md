@@ -21,7 +21,7 @@ Policy: function defaults from the locked version; official tutorial departures 
 | `--cluster-col` | `required` | string | observed cluster column |
 | `--expression-layer` | `required` | string | natural-log1p normalized expression layer; use X explicitly for .X |
 | `--purpose` | `required` | cluster-description, condition-inference | must declare descriptive use; condition-inference is refused |
-| `--test` | `"t-test"` | t-test, t-test_overestim_var, wilcoxon | locked API test family; t-test is the package default |
+| `--test` | `"wilcoxon"` | t-test, t-test_overestim_var, wilcoxon | locked API test family; wilcoxon follows the official clustering tutorial, t-test is the scanpy function default |
 | `--top-n` | `5` | (1, 100) | genes per cluster in native score order without adjusted-P filtering; full results retained |
 | `--help` | `none` | bool | show this help and exit |
 

@@ -6,6 +6,7 @@
   "entry": "scripts/run_speckle_propeller.R",
   "version": "1.0.0",
   "qc_prefix": "SP",
+  "primary_package": "speckle",
   "engine_packages": [
     "speckle"
   ],

@@ -1,4 +1,4 @@
-# requires: clusterProfiler, DOSE, org.Hs.eg.db, GO.db, jsonlite, digest
+# requires: clusterProfiler, DOSE, org.Hs.eg.db, org.Mm.eg.db, GO.db, jsonlite, digest
 here <- dirname(normalizePath(sub("^--file=","",grep("^--file=",commandArgs(FALSE),value=TRUE)[1])))
 mdir <- dirname(here); suite <- normalizePath(file.path(mdir,"..",".."))
 for (f in c("module_kit.R","calls_check.R")) source(file.path(suite,"skills","_shared","scripts",f))
@@ -190,5 +190,43 @@ ugs_refused(check,run(c(cbase,"--gene-sets-provenance",ugs$prov,"--key-type","SY
 ugs_refused(check,run(c(cbase,"--gene-sets-provenance",ugs$bad_sha,"--outdir",file.path(tmp,"compare_custom_sha"))),"OS_REFDATA_MISMATCH","custom: sha256 differing from provenance")
 ugs_refused(check,run(c("--manifest",fixture$manifest,"--database","custom","--gene-sets",ugs$low,"--gene-sets-provenance",ugs$low_prov,"--outdir",file.path(tmp,"compare_custom_low"))),"OS_GENE_SET_LOW_OVERLAP","custom: under 10% overlap with the universes")
 check(any(grepl("--database custom",missing_ref,fixed=TRUE)),"KEGG without a local GMT explains the user-supplied route")
+# ---- --organism mouse: org.Mm.eg.db compareCluster on two GO-defined mouse lists ----
+mm_db<-org.Mm.eg.db::org.Mm.eg.db
+mm_all<-sort(AnnotationDbi::keys(mm_db,keytype="ENTREZID"))
+mm_universe<-mm_all[seq(1L,length(mm_all),by=6L)]
+mm_go<-function(go){x<-sort(intersect(unique(AnnotationDbi::select(mm_db,keys=go,keytype="GOALL",columns="ENTREZID")$ENTREZID),mm_universe));x[seq(1L,length(x),by=2L)]}
+mm_lists<-list(immune=mm_go("GO:0006955"),cell_cycle=mm_go("GO:0007049"))
+mmd<-file.path(tmp,"mm_fixture");dir.create(mmd,recursive=TRUE,showWarnings=FALSE)
+write.csv(data.frame(feature_id=mm_universe),file.path(mmd,"eligible.csv"),row.names=FALSE)
+for(g in names(mm_lists))write.csv(data.frame(feature_id=mm_lists[[g]]),file.path(mmd,paste0(g,".csv")),row.names=FALSE)
+write.csv(data.frame(group=names(mm_lists),genes=paste0(names(mm_lists),".csv"),universe="eligible.csv",population="mouse every sixth ENTREZID (fixture only)",
+  study_unit="gene ID",model="GO membership fixture (no model supplied)",contrast="none: GO-defined list",direction="unsigned selected set",
+  threshold="GO annotation membership",top_n="none",selection_rule="members of the GO term restricted to the eligible IDs"),file.path(mmd,"manifest.csv"),row.names=FALSE)
+mmo<-file.path(tmp,"mm_go")
+z<-run(c("--manifest",file.path(mmd,"manifest.csv"),"--organism","mouse","--outdir",mmo))
+check(status(z)==0L,paste("mouse compare run",paste(tail(z,3),collapse=" | ")))
+if(status(z)==0L){
+ mt<-read.csv(file.path(mmo,"tables","enrichment_full.csv"),check.names=FALSE)
+ mref<-as.data.frame(clusterProfiler::compareCluster(geneClusters=mm_lists,fun="enrichGO",data="",source_from=NULL,
+   OrgDb=mm_db,keyType="ENTREZID",ont="BP",pool=FALSE,universe=mm_universe,pvalueCutoff=1,qvalueCutoff=1,pAdjustMethod="BH",
+   minGSSize=10,maxGSSize=500,readable=FALSE))
+ check(nrow(mt)==nrow(mref)&&identical(as.character(mt$Cluster),as.character(mref$Cluster))&&identical(mt$ID,mref$ID)&&
+       isTRUE(all.equal(mt$p.adjust,mref$p.adjust,tolerance=1e-14)),sprintf("mouse: run equals direct compareCluster with org.Mm.eg.db (%d rows)",nrow(mref)))
+ mj<-jsonlite::read_json(file.path(mmo,"results","clusterprofiler_compare_results.json"),simplifyVector=TRUE)
+ check(identical(mj$software$org.Mm.eg.db,as.character(utils::packageVersion("org.Mm.eg.db")))&&is.null(mj$software$org.Hs.eg.db)&&identical(mj$refdata$organism,"Mus musculus"),
+       "mouse: JSON software and refdata name org.Mm.eg.db")
+ md<-paste(readLines(file.path(mmo,"draft","methods_results.md"),warn=FALSE),collapse="\n")
+ check(grepl(sprintf("org.Mm.eg.db %s",utils::packageVersion("org.Mm.eg.db")),md,fixed=TRUE)&&!grepl("org.Hs.eg.db",md,fixed=TRUE),"mouse: Methods cite org.Mm.eg.db only")
+}
+mm_hs<-ugs_fixture(file.path(tmp,"mm_human_sets"),ugs_kegg_like_sets(mm_lists$immune,setdiff(mm_universe,mm_lists$immune)),"ENTREZID",species="hsa",lowfn=function(i) as.character(990000000+i))
+ugs_refused(check,run(c("--manifest",file.path(mmd,"manifest.csv"),"--organism","mouse","--database","custom","--gene-sets",mm_hs$gmt,"--gene-sets-provenance",mm_hs$prov,"--outdir",file.path(tmp,"mm_species"))),
+            "OS_GENE_SET_SPECIES_MISMATCH","mouse: a human GMT is refused for --organism mouse")
+# CX-04: the OrgDb mapping guard (rule level; the runs above exercise cx_mapping).
+source(file.path(suite,"skills","_shared","scripts","engine_run.R")); source(file.path(mdir,"scripts","clusterprofiler_compare_qc.R"))
+cx4 <- function(m) { q <- cx_qc(list(raw=data.frame(p.adjust=0.01),mode="m"),list(same_population=TRUE),list(rows=list()),m)$table; q[q$id=="CX-04",] }
+mp <- function(n) data.frame(group=c("a","b"),n_candidate=c(100L,100L),n_mapped=c(90L,n),organism="human",key_type="ENTREZID")
+check(isTRUE(cx4(mp(40L))$blocking),"CX-04: one list with 40/100 mapped is a blocker")
+check(!cx4(mp(60L))$triggered,"CX-04: 60/100 mapped passes")
+check(!cx4(NULL)$triggered,"CX-04: user-supplied collection has no OrgDb mapping rule")
 check(!file.exists(file.path(suite,"Rplots.pdf")),"no Rplots.pdf")
 if(length(fail))quit(status=1) else cat("SMOKE PASSED\n")

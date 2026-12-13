@@ -2,20 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://omicstat.local/schemas/study_contract.v1.schema.json",
   "title": "StudyContract v1",
-  "description": "omicstat StudyContract v1. Field names are identical to medstat StudyContract v1 (medstat-55692f7); only their meaning is mapped to omics experiments (IMPLEMENTATION_SPEC section 4). A declaration that disagrees with the executed run parameters is a publication blocker.",
+  "description": "omicstat StudyContract v1. Field names are identical to medstat StudyContract v1 (medstat-55692f7); only their meaning is mapped to omics experiments (IMPLEMENTATION_SPEC section 4). A declaration that disagrees with the executed run parameters is a publication blocker. Two declaration profiles: a contract that declares design_formula is omics-native (design_formula, biological_unit, contrast, covariates, multiple_testing; outcomes name the feature space and need no clinical timepoint); otherwise the clinical fields below are required.",
   "type": "object",
   "additionalProperties": true,
   "required": [
     "schema_version",
-    "study_design",
-    "analysis_population",
-    "estimand",
-    "exposure_or_intervention",
-    "comparator",
     "outcomes",
-    "covariates",
     "missing_data",
-    "multiplicity",
     "analysis_sets"
   ],
   "properties": {
@@ -158,15 +151,14 @@
           }
         },
         "outcomes": {
-          "description": "identity: the feature space with species and annotation version (e.g. 'genes, Homo sapiens, GENCODE_v44'); timing: the sampling time point.",
+          "description": "identity: the feature space with species and annotation version (e.g. 'genes, Homo sapiens, GENCODE_v44'); timing: the sampling time point. timing is required for the clinical profile and optional for the omics-native profile.",
           "type": "array",
           "minItems": 1,
           "items": {
             "type": "object",
             "additionalProperties": false,
             "required": [
-              "identity",
-              "timing"
+              "identity"
             ],
             "properties": {
               "identity": {
@@ -205,6 +197,50 @@
           }
         }
       }
+    },
+    "design_formula": {
+      "description": "omics-native profile: the model formula, e.g. '~ batch + condition'. The contrast variable and every covariate must be terms of it.",
+      "type": "string",
+      "pattern": "^\\s*~"
+    },
+    "biological_unit": {
+      "description": "omics-native profile: the independent experimental unit (mouse, donor, culture well). Cells are never the unit of a between-condition test.",
+      "$ref": "#/$defs/meaningfulString"
+    },
+    "population": {
+      "description": "omics-native profile: optional description of the included samples or cells.",
+      "$ref": "#/$defs/meaningfulString"
+    },
+    "contrast": {
+      "description": "omics-native profile: the tested contrast and its effect-size measure.",
+      "type": "object",
+      "required": [
+        "variable",
+        "target",
+        "reference",
+        "measure"
+      ],
+      "properties": {
+        "variable": {
+          "$ref": "#/$defs/meaningfulString"
+        },
+        "target": {
+          "$ref": "#/$defs/meaningfulString"
+        },
+        "reference": {
+          "$ref": "#/$defs/meaningfulString"
+        },
+        "measure": {
+          "$ref": "#/$defs/meaningfulString"
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/meaningfulValue"
+      }
+    },
+    "multiple_testing": {
+      "description": "omics-native profile: multiple-testing control, e.g. 'Benjamini-Hochberg, padj < 0.05' or {method, threshold}.",
+      "$ref": "#/$defs/nonemptyDescription"
     }
   },
   "$defs": {
@@ -281,20 +317,6 @@
           ]
         },
         {
-          "anyOf": [
-            {
-              "required": [
-                "timepoint"
-              ]
-            },
-            {
-              "required": [
-                "time_horizon"
-              ]
-            }
-          ]
-        },
-        {
           "properties": {
             "name": {
               "$ref": "#/$defs/nonemptyDescription"
@@ -311,6 +333,49 @@
           }
         }
       ]
+    }
+  },
+  "if": {
+    "required": [
+      "design_formula"
+    ]
+  },
+  "then": {
+    "required": [
+      "design_formula",
+      "biological_unit",
+      "contrast",
+      "covariates",
+      "multiple_testing"
+    ]
+  },
+  "else": {
+    "required": [
+      "study_design",
+      "analysis_population",
+      "estimand",
+      "exposure_or_intervention",
+      "comparator",
+      "covariates",
+      "multiplicity"
+    ],
+    "properties": {
+      "outcomes": {
+        "items": {
+          "anyOf": [
+            {
+              "required": [
+                "timepoint"
+              ]
+            },
+            {
+              "required": [
+                "time_horizon"
+              ]
+            }
+          ]
+        }
+      }
     }
   }
 }

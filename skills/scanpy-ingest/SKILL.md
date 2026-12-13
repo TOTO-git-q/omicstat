@@ -1,32 +1,46 @@
 ---
 name: scanpy-ingest
-description: "Project query cells onto an existing fixed AnnData UMAP using Scanpy ingest. Triggers: fixed reference embedding, query projection, map filling."
+description: Project query cells onto a fixed reference UMAP and neighbor graph with Scanpy ingest, keeping reference coordinates unchanged.
+modality: [utility]
+lane: py
+empirical_hits: 4
 ---
+## When to Use / Do Not Use
+- Use: new cells that should be placed on an existing reference embedding without refitting it.
+- Use: label agreement of query cells with their nearest reference neighbors (`--label-col`).
+- Do not use: joint integration of reference and query (use `scvi-integrate`).
+- Do not use: query cells that are already in the reference; the module refuses overlap.
 
-# scanpy-ingest
+## Canonical Pipeline Position
+`(start)` --(reference run with UMAP and neighbors, plus a query run)--> **scanpy-ingest** --(AnnData)--> (none)
+Pipelines: none (utility module)
 
-## Inputs
-Use a verified scverse run with raw counts and existing UMAP. Provide --reference-run and --query-run, or --from-run query pool plus --cell-list; query cells must exclude reference IDs.
+## Key Parameters & Empirical Defaults
+| Flag | Default | Empirical consensus | Guidance |
+|---|---|---|---|
+| `--reference-run` | required | - | fixed reference run holding UMAP and neighbors |
+| `--query-run` | none | - | query run; a cell list may select cells |
+| `--label-col` | required | - | existing label for reference-neighbor agreement |
+| `--neighbors-key` | required | - | key of the reference neighbor graph in `uns` |
+| `--n-neighbors` | required | - | reference neighbors used by ingest and agreement |
+| `--queue-size` | 5 | - | nearest-neighbor query queue size |
+| `--epsilon` | 0.1 | - | nearest-neighbor query epsilon |
 
-## Choosing judgement options
-Before selecting thresholds, cell lists, marker panels, naming maps, neighbour counts, density parameters or display caps, call `reference_advise(module="scanpy-ingest", ...)` and `reference_search`. If evidence is absent, show the worked example and obtain a user decision. No data-derived cutoffs are defaults.
+## Minimal Calling Example
+```json
+{"module": "scanpy-ingest", "engine": "container", "args": {"reference-run": "<outdir of the reference run>", "query-run": "<outdir of the query run>", "label-col": "cluster", "neighbors-key": "neighbors", "n-neighbors": 15}}
+```
+Also pass the shared flags species, annotation, sample-col and counts-layer; they are not in this module's own flag declarations.
 
-`--label-style halo` (default `plain`) only changes how embedding labels are drawn: a white halo behind each name and deterministic label spacing with a thin leader when a label moves. It is a rendering choice, not a scientific judgement, and needs no reference consultation.
+## Guardrails & Refusals
+- `OS_HANDOFF_MISMATCH`: reference and query genes or their order differ.
+- `OS_CELL_MISMATCH`: the query contains cells already in the reference.
+- `OS_MISSING_REDUCTION`: the reference neighbor graph or UMAP is absent.
+- `OS_RESULT_INCONSISTENT`: ingest would change the fixed reference coordinates.
+- Trap: query cell types missing from the reference are forced onto their nearest reference cluster.
 
-## Run
-`python scripts/run_scanpy_ingest.py --help`
-
-## Outputs
-Native AnnData, descriptive CSV tables, figure request, QC, handoff, provenance and Methods draft. Run the shared R renderer for publication figures.
-
-## Scientific limits
-Names are descriptive. Unresolved clusters stay in the object. Cleaning, balanced cell lists and ingest are display/curation only. Never use curated cells for proportions, pseudobulk, markers or DE: the handoff and embedded state record `display_only: true`. A figure drawing cap only samples figure data, never analysis objects or downstream tables.
-
-## QC
-Read triggered rules and their denominator before interpretation; locked version mismatches block the draft.
-
-## Handoff
-Stay in the scverse front end. Input hashes and chain state are checked. Retained-cell lists require explicit --cell-list on a rerun.
-
-## References
-See references/options.md, parameters.md, method-basis.md, qc-rules.md, reporting-templates.md and troubleshooting.md.
+## Outputs & Figures
+- `tables/projected_cells.csv`: query cells with projected coordinates and agreement.
+- `tables/reference_coordinates.csv`: unchanged reference coordinates.
+- `tables/cell_metadata.csv`: combined per-cell metadata.
+- `objects/adata.h5ad` and `objects/handoff.json`: combined AnnData and its handoff record.

@@ -34,11 +34,6 @@ def regression(source, args, output, work):
     del reuse_no_n[i:i + 2]
     run('scvi-integrate', reuse_no_n)
     np.testing.assert_array_equal(load(work / 'latent_reuse_without_n_latent').obsm['X_scVI'], baseline.obsm['X_scVI'][:64])
-    missing = list(args)
-    missing[missing.index('--outdir') + 1] = work / 'refused_missing_n_latent'
-    i = missing.index('--n-latent')
-    del missing[i:i + 2]
-    run('scvi-integrate', missing, error='OS_MISSING_PARAMETER')
     collision = list(args)
     collision[collision.index('--outdir') + 1] = work / 'refused_column'
     collision += ['--leiden-resolution', 0.5, '--scvi-cluster-col', 'cluster']

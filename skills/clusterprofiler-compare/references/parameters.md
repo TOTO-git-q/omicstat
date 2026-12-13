@@ -8,6 +8,7 @@
 | `--database` | GO | GO, KEGG, MSigDB, Reactome, custom | registered GO, or custom for a user-supplied `--gene-sets` GMT; KEGG, MSigDB and Reactome are not bundled |
 | `--ontology` | BP | BP, CC, MF, ALL | same GO ontology as ORA |
 | `--pool` | none | TRUE, FALSE | required explicitly for ALL |
+| `--organism` | human | human, mouse | human uses org.Hs.eg.db, mouse uses org.Mm.eg.db for GO and the GMT species check; offline KEGG for mouse is not bundled |
 | `--key-type` | ENTREZID | OrgDb key type | consistent IDs |
 | `--min-size` | 10 | positive integer | locked enrichGO default |
 | `--max-size` | 500 | positive integer | locked enrichGO default |

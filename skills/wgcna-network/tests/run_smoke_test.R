@@ -47,7 +47,10 @@ s2 <- file.path(tmp, "power8"); check(run(b8, "--outdir", shQuote(s2))$status ==
 check(sha(file.path(a0, "tables", "gene_modules.csv")) != sha(file.path(s2, "tables", "gene_modules.csv")), "power changes full-anchor module assignments/membership")
 err <- run(b, "--wrong-flag", "1", "--outdir", shQuote(file.path(tmp, "error"))); check(err$status != 0 && any(grepl("OS_UNKNOWN_FLAG", err$out)), "typed unknown flag")
 nt <- which(base == "--network-type"); nb <- base[-c(nt, nt + 1L)]
-e <- run(nb, "--outdir", shQuote(file.path(tmp, "no-network-type"))); check(e$status != 0 && any(grepl("OS_MISSING_PARAMETER.*network-type", e$out)), "network type is required (no silent unsigned default)")
+bd <- b[-c(nt, nt + 1L)]; nd <- file.path(tmp, "default-network-type")
+e <- run(bd, "--outdir", shQuote(nd)); check(e$status == 0, paste("network type defaults without refusal", paste(tail(e$out, 2), collapse = " | ")))
+if (e$status == 0) { rs <- jsonlite::read_json(file.path(nd, "provenance", "resolved_spec.json"), simplifyVector = TRUE); av <- as.character(rs$argv); i_nt <- match("--network-type", av)
+  check(!is.na(i_nt) && identical(av[i_nt + 1L], "signed"), "omitted --network-type resolves to signed in the resolved spec") }
 u <- file.path(tmp, "upstream"); dir.create(file.path(u, "objects"), recursive = TRUE, showWarnings = FALSE); file.copy(small, file.path(u, "objects", "expression.csv"), overwrite = TRUE)
 write_handoff(u, "fixture", "fixture", "1.0.0", list(expression_matrix = list(path = file.path(u, "objects", "expression.csv"), type = "expression_matrix")), state = list(input_scale = "normalized_array"))
 bc <- b[-c(match("--input", b), match("--input", b)+1)]

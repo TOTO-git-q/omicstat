@@ -6,6 +6,7 @@
   "entry": "scripts/run_gsva_score.R",
   "version": "1.1.0",
   "qc_prefix": "GV",
+  "primary_package": "GSVA",
   "engine_packages": [
     "GSVA",
     "BiocParallel"

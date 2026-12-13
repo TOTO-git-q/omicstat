@@ -6,6 +6,7 @@
   "entry": "scripts/run_slingshot_trajectory.R",
   "version": "1.0.0",
   "qc_prefix": "SL",
+  "primary_package": "slingshot",
   "engine_packages": [
     "slingshot",
     "tradeSeq"

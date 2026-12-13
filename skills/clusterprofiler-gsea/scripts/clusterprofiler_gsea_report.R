@@ -63,7 +63,7 @@ cg_nes_reading <- function(s,direction,negative_end) {
                                    length(s),if (any(s==0)) "zero or negative" else "negative",direction)))
 }
 
-cg_draft <- function(r,x,a,render,module_dir) {
+cg_draft <- function(r,x,a,render,module_dir,orgdb) {
   t <- os_read_templates(file.path(module_dir,"references","reporting-templates.md"))
   custom <- identical(a$database,"custom")
   v <- list(metric=x$metric,direction=x$direction,n_ranked=length(x$scores),ontology=a$ontology,
@@ -75,7 +75,7 @@ cg_draft <- function(r,x,a,render,module_dir) {
             enrichit_version=as.character(utils::packageVersion("enrichit")),
             min_size=a[["min-size"]],max_size=a[["max-size"]],seed=a$seed,
             tested=nrow(r$raw),sig=sum(!is.na(r$raw$p.adjust)&r$raw$p.adjust<a$alpha),alpha=a$alpha,
-            annotation_version=as.character(utils::packageVersion("org.Hs.eg.db")),
+            orgdb_package=orgdb$pkg,annotation_version=as.character(utils::packageVersion(orgdb$pkg)),
             exploratory=if (a[["exploratory-fdr"]]) "An exploratory BH 0.25 flag was declared before analysis and is separate from the main BH 0.05 inference." else "No exploratory 0.25 flag was requested.")
   if (custom) v$label <- render$label
   caps <- vapply(names(render$figures),function(n) sprintf("- **%s**: %s",n,render$figures[[n]]$spec_obj$caption %||% ""),"")

@@ -6,6 +6,7 @@
   "entry": "scripts/run_drc_dose.R",
   "version": "0.1.0",
   "qc_prefix": "DRC",
+  "primary_package": "drc",
   "engine_packages": [
     "drc"
   ],
@@ -164,6 +165,5 @@
       "validation_rounds": 0,
       "note": "Owner accepted execution on 2026-10-20. Search terms have no screened corpus or curated evidence yet; no scientific default is inferred."
     }
-  },
-  "lane_image": "omicstat-r:2026.10.4"
+  }
 }

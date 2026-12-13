@@ -1,41 +1,47 @@
 ---
 name: clusterprofiler-gsea
-description: >
-  Run GO preranked GSEA and produce a full tested-set table, enrichment figures, QC and Methods/Results draft. Use for a named, signed gene ranking from a single DE contrast, GSEA, 基因集富集, 预排序富集. NOT for a selected gene list with an explicit eligible universe (use clusterprofiler-ora). NOT for several selected lists (use clusterprofiler-compare).
+description: Run preranked GO or user-supplied gene-set enrichment with clusterProfiler on one full signed ranking of a directional contrast, in human or mouse.
+modality: [bulk_rnaseq]
+lane: R
+empirical_hits: 78
 ---
-# clusterprofiler-gsea
+## When to Use / Do Not Use
+- Use: every finite gene ranked by a signed statistic of one contrast, with the metric and the positive direction named.
+- Use: the ranked_list of `deseq2-wald`, passed on with `--from-run`.
+- Do not use: a thresholded gene list (use `clusterprofiler-ora`).
+- Do not use: an undirectional statistic such as an LRT or F value; it is refused.
 
-## When to use / when not
-Use for a continuous directional gene ranking. Use `clusterprofiler-ora` for a selected list and eligible background, and `clusterprofiler-compare` for several selected lists.
+## Canonical Pipeline Position
+`deseq2-wald` --(ranked_list)--> **clusterprofiler-gsea** --(enrichment_table)--> report
+Pipelines: `CP-006-bulk_rnaseq-core`
 
-## Input requirements
-Direct CSV: `feature_id,score` with unique IDs and finite signed scores, plus a named metric and positive direction. `--from-run` accepts a directional DE run with a `ranked_list`, or its complete finite `stat` column when that handoff is absent. No padj significance filter is applied. Omnibus LRT/F rankings refuse.
+## Key Parameters & Empirical Defaults
+| Flag | Default | Empirical consensus | Guidance |
+|---|---|---|---|
+| `--ranked` / `--ranking-metric` / `--direction` | none | - | all three with direct input; the metric names the signed statistic |
+| `--statistic-kind` | test_statistic | - | effect_size needs `--lfc-type` |
+| `--organism` | human | - | human uses org.Hs.eg.db, mouse uses org.Mm.eg.db |
+| `--key-type` | ENTREZID | - | must match the ranked IDs |
+| `--database` | GO | - | GO, or custom for a user-supplied GMT; KEGG and MSigDB are not bundled |
+| `--ontology` | BP | - | BP, CC, MF or ALL |
+| `--min-size` | 10 | 10 (3) | minimum set size after rank intersection |
+| `--max-size` | 500 | 500 (3) | maximum set size after rank intersection |
+| `--exploratory-fdr` | off | - | also flags BH below 0.25, separate from the 0.05 inference |
 
-## Run
-`Rscript scripts/run_clusterprofiler_gsea.R --ranked ranks.csv --ranking-metric 'DESeq2 Wald stat' --direction 'treated vs control' --outdir run`
+## Minimal Calling Example
+```json
+{"module": "clusterprofiler-gsea", "engine": "container", "args": {"from-run": "<outdir of the deseq2-wald run>"}}
+```
 
-### Via MCP
-Call `omicstat_run` with `module="clusterprofiler-gsea"`; see `--help` and `references/parameters.md` for flags and defaults.
+## Guardrails & Refusals
+- `OS_RANKING_UNDIRECTIONAL`: the ranking metric has no signed direction.
+- `OS_MISSING_PARAMETER`: direct input without metric and direction, or an effect-size ranking without `--lfc-type`.
+- `OS_CONFLICTING_PARAMETERS`: the stated metric or direction disagrees with the upstream ranking metadata.
+- `OS_INVALID_INPUT`: ranked IDs are empty or duplicated, or a score is not finite.
+- Trap: ranking only significant genes; pass every finite gene without filtering.
 
-## What gets produced
-`tables/enrichment_full.csv`, optional `figures/gsea_dotplot.*` and `gsea_curve.*`, `results/clusterprofiler_gsea_results.json`, QC, filled Methods/Results, ranked-list handoff and provenance.
-
-## Reading the results
-The full table retains all testable terms. `significant_bh05` marks the main conclusion; `exploratory_bh25` appears only when requested in advance. `eps` is a computation floor. NES and P values are specific to the locked enrichit engine and seed.
-
-## When a QC rule fires
-CG-01 marks NA P values, CG-02 no BH 0.05 finding, CG-03 package warnings; see `references/qc-rules.md`.
-
-## Known limitations
-Only registered human GO annotation is available offline. The locked clusterProfiler wrapper does not forward `...` to enrichit. An upstream `ranked_list` is preferred; the current deseq2-wald 1.1.0 branch supplies only `feature_table`, so the fallback uses every finite `stat` row and its contrast state. The GO asset lacks final registry hash/licence evidence.
-
-## User-supplied gene sets
-
-omicstat never bundles or downloads KEGG, PanglaoDB, MSigDB or similar gene sets. A local file that the user obtained (for example with the web app's public-data tool, or KEGG pathways from the KEGG REST API under its academic terms) runs through `--database custom`, using `clusterProfiler::GSEA` (TERM2GENE/TERM2NAME from the GMT, same multilevel arguments as the GO route). Give `--gene-sets-provenance <json>` (written by the download tool), or without it `--gene-sets-source`, `--gene-sets-version` and `--gene-sets-id-type` explicitly: these are never guessed. Optional: `--gene-sets-species`, `--gene-sets-name`, `--gene-sets-terms`. The analysis key type is `--key-type`.
-
-`Rscript scripts/run_clusterprofiler_gsea.R --ranked ranked.csv --ranking-metric "Wald stat" --direction "higher in treated" --database custom --gene-sets kegg_hsa.gmt --gene-sets-provenance kegg_hsa.provenance.json --outdir run`
-
-The file's SHA-256 is computed at run time and must equal the provenance `sha256` (`OS_REFDATA_MISMATCH` otherwise). A GMT must be tab-separated with a term ID, a description and at least one gene per line (`OS_INVALID_INPUT`). The gene-set identifier type must equal the analysis key type; identifiers are never converted (`OS_GENE_SET_ID_MISMATCH`). Species is compared with Homo sapiens (the module is bound to org.Hs.eg.db) (`OS_GENE_SET_SPECIES_MISMATCH`). Fewer than 10% of the unique set genes present in the analysed features is refused as a probable identifier error (`OS_GENE_SET_LOW_OVERLAP`). The KEGG term-ID exclusion applies to bundled/registered collections only, never to user files. The record (name, source, release, retrieval time, URLs, terms, ID type, species, SHA-256, overlap, "user-supplied, not bundled with omicstat") is written to `provenance/user_gene_sets.json` and `provenance/provenance.json`, and one Methods sentence states it. The user is responsible for the terms of use of the file.
-
-## Reference files
-`references/method-basis.md`, `parameters.md`, `qc-rules.md`, `reporting-templates.md`, `troubleshooting.md`.
+## Outputs & Figures
+- `tables/enrichment_full.csv`: every tested set (NES, P, BH adjusted P, core enrichment).
+- `results/clusterprofiler_gsea_results.json`: counts, ranking metadata and settings.
+- `qc/qc_results.csv`: ranking and set-size rules.
+- Figures: dot plot, sign-split dot plot, ridge plot, enrichment curve of the top set.

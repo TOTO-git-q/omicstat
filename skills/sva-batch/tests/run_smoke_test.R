@@ -494,6 +494,11 @@ if (all(vapply(list(r0, r1, r2, r3), function(x) x$status == 0, logical(1)))) {
   check(!identical(j0$n_sv, j1$n_sv) || !identical(j0$num_sv_method, j1$num_sv_method),
        sprintf("F1 --num-sv-method leek reaches the engine (be: n.sv=%s, leek: n.sv=%s)", j0$n_sv, j1$n_sv))
   check(!identical(j0$n_sv, j2$n_sv) || !isTRUE(all.equal(j0, j2)), "F2 --covariates changes the fitted design (n.sv or state differs)")
+  h0 <- jsonlite::fromJSON(file.path(f0, "objects", "handoff.json"), simplifyVector = FALSE)$state
+  h2 <- jsonlite::fromJSON(file.path(f2, "objects", "handoff.json"), simplifyVector = FALSE)$state
+  check("covariates" %in% names(h0) && !length(h0$covariates) && identical(unlist(h2$covariates), "cov1") &&
+        identical(h2$study_var_type, "categorical"),
+        "F2 the handoff state records the protected --covariates and --study-var-type (checked by deseq2-wald --sv-from-run)")
   sp3 <- jsonlite::fromJSON(file.path(f3, "figures", "batch_pca.figure_spec.json"))
   ntop_used <- sp3$data$panels$data$ntop[[1]]
   check(identical(as.integer(ntop_used), 50L), sprintf("F3 --pca-ntop 50 reaches the PCA figure (figure_spec ntop = %s)", ntop_used))

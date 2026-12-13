@@ -1,13 +1,14 @@
 {
-  "schema": "omicstat.module_lock.v1",
-  "module": "limma-array",
-  "module_version": "1.1.0",
-  "files": {
+  "code_hashes": {
+    "skills/limma-array/scripts/calls_registry.json": "ebf6bf5979a5a52d9a2c748f7fbb4cc2eb587249833b546c22dba694ad13683c",
     "skills/limma-array/scripts/limma_array_core.R": "0be18976247f1e74a09043aade044a6ce0805f53599ed307ec556ba9d51bbfe8",
     "skills/limma-array/scripts/limma_array_qc.R": "2ef18574851c41fe43ffe47983b1904913d5395efeeda3b6cad266fa8a1f3d6a",
     "skills/limma-array/scripts/limma_array_report.R": "ea1beb50213becdc81a23314870cb720fd846a2e9f68081074574ec49e951b8c",
     "skills/limma-array/scripts/run_limma_array.R": "4b9ee864cb13f252a4852bf71832171a0d51f38c69a3c74604b86804ed59190e",
-    "skills/limma-array/scripts/calls_registry.json": "ebf6bf5979a5a52d9a2c748f7fbb4cc2eb587249833b546c22dba694ad13683c",
+    "skills/limma-array/tests/golden_manifest.csv": "6feb8d0e32adf4b5164e3ad34824040ca546a86cfe214affc11bdc537a4caff7"
+  },
+  "doc_hashes": {
+    "acceptance/exemplars/limma-array/PACK.md": "1b40d532f9d7404f396c0cc097f513226cdcc9fd74925be6053a044842883d96",
     "skills/limma-array/SKILL.md": "8e9b58eb6c21355027a2a72f1fe417a80bea20af454230b0059f743085659e03",
     "skills/limma-array/references/method-basis.md": "088aba6612b75698c664cac7b7a5d5df0b50481adcec8884af9c493c76ce0696",
     "skills/limma-array/references/options.md": "0a59fa81c9dfe2db6400037bcccbf94a2210ba973d43b4d9a41a5273a3d8be95",
@@ -16,20 +17,27 @@
     "skills/limma-array/references/reporting-templates.md": "71b5c4c1741aa2e95ef6a1fde349e3dd1a33c922aa99e8b2456eb18efecac9fa",
     "skills/limma-array/references/troubleshooting.md": "62fdae6f7dee911ea442d8e812a8d8b634d0254918227e0ac522d2f1ce39b92a",
     "skills/limma-array/tests/guide_17_4.R": "22b088b74265f7b59ee6bbd519ba26cfe547bc53dd02c97d20a80611560970bd",
-    "skills/limma-array/tests/run_smoke_test.R": "8d265d961dabc8c2087a8c92ecc6de4b98ed69dda5ededbde3672eee3fdaeb5e",
-    "skills/limma-array/tests/golden_manifest.csv": "6feb8d0e32adf4b5164e3ad34824040ca546a86cfe214affc11bdc537a4caff7",
-    "acceptance/exemplars/limma-array/PACK.md": "1b40d532f9d7404f396c0cc097f513226cdcc9fd74925be6053a044842883d96"
+    "skills/limma-array/tests/run_smoke_test.R": "8d265d961dabc8c2087a8c92ecc6de4b98ed69dda5ededbde3672eee3fdaeb5e"
   },
+  "environment": {
+    "bioconductor": "3.23",
+    "env_version": "2026.10.4",
+    "image": "sha256:16b79c344a57901f34a4c81039da9233578a76da13c1f8f2e4d24a70ff0e421e",
+    "platform": "x86_64-pc-linux-gnu",
+    "r": "4.6.1",
+    "tier": "container"
+  },
+  "image_digest": "sha256:16b79c344a57901f34a4c81039da9233578a76da13c1f8f2e4d24a70ff0e421e",
+  "module": "limma-array",
+  "module_version": "1.1.0",
   "packages": {
     "edgeR": "4.10.5",
     "limma": "3.68.5"
   },
-  "environment": {
-    "tier": "container",
-    "r": "4.6.1",
-    "bioconductor": "3.23",
-    "platform": "x86_64-pc-linux-gnu",
-    "image": "sha256:16b79c344a57901f34a4c81039da9233578a76da13c1f8f2e4d24a70ff0e421e",
-    "env_version": "2026.10.4"
+  "schema": "omicstat.module_lock.v2",
+  "shared_runtime": {
+    "files": 67,
+    "fingerprint": "8d763d0600c0add71035c7fbb29ff506e2b0a000822891235f4abc79012d4568",
+    "lane": "R"
   }
 }

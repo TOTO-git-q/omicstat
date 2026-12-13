@@ -3,6 +3,8 @@
 from __future__ import annotations
 import argparse,ast,collections,hashlib,json,pathlib,re,sys
 from lint_contracts import ROOT,validate,load
+sys.path.insert(0,str(ROOT))
+from omicstat_core.spec import build_registry
 BEGIN='<!-- registry:begin -->';END='<!-- registry:end -->'
 HEADINGS=['When to use / when not','Input requirements','Run','What gets produced','Reading the results','When a QC rule fires','Known limitations','Reference files']
 def dump(x):return json.dumps(x,ensure_ascii=False,indent=2)+'\n'
@@ -30,9 +32,11 @@ def generated(root=ROOT):
         if errors:raise ValueError(f'{m["name"]}: {errors}')
         if not (root/'skills'/m['name']/m['entry']).is_file():raise ValueError(f'missing entry for {m["name"]}')
     routed=[m for m in modules if m['status']=='accepted']
-    route='| The question sounds like... | -> Module | CLI entry script |\n|---|---|---|\n'+'\n'.join(f'| {m["routing"]["question"]} | `{m["name"]}` | `{m["entry"]}` |' for m in routed)+'\n'
-    path='skills/omicstat/SKILL.md';text=(root/path).read_text() if (root/path).exists() else '# omicstat router\n\n## 1. Routing table\n'+BEGIN+'\n'+END+'\n\n## 2. Disambiguation\n';before,section=text.split('## 1.',1);part,after=section.split('\n## 2.',1)
-    out[path]=before+'## 1.'+replace_block(part,route,bootstrap=True)+'\n## 2.'+after
+    # registry.json is the machine SSOT read by the MCP server; the SKILL.md table is its prose view.
+    registry=build_registry(modules,root);out['skills/omicstat/registry.json']=dump(registry)
+    route='| Use when the question is... | Module | CLI entry script | Lane |\n|---|---|---|---|\n'+'\n'.join(f'| {m["question"]} | `{m["name"]}` | `{m["entry"]}` | {m["lane"]} |' for m in registry['modules'])+'\n'
+    path='skills/omicstat/SKILL.md';text=(root/path).read_text() if (root/path).exists() else '# omicstat router\n\n## Routing table\n'+BEGIN+'\n'+END+'\n'
+    out[path]=replace_block(text,route,bootstrap=True)
     q=load(root/'tools/qc_prefixes.json');q['planned']={m['name']:m['qc_prefix'] for m in modules};out['tools/qc_prefixes.json']=dump(q)
     pub=load(root/'skills/_shared/publication/module_rules_v1.json') if (root/'skills/_shared/publication/module_rules_v1.json').exists() else {'schema':'omicstat.module_publication_rules','version':'1.0.0','modules':[]};existing={m['module']:m for m in pub['modules']}
     records=[]
@@ -58,7 +62,7 @@ def generated(root=ROOT):
         refs=sorted((m for m in routed if m.get('reference',{}).get('enabled')),key=lambda m:(m['reference'].get('order',m['routing']['order']),m['name']))
         path='reference_service/app/method_map.json'
         methods=load(root/path) if (root/path).is_file() else {'schema':'omicstat.method-map.v1'}
-        methods.update(source_path='skills/*/module.json; skills/omicstat/SKILL.md section 1',source_sha256=hashlib.sha256(out['skills/omicstat/SKILL.md'].encode()).hexdigest(),order_rule='Accepted reference-enabled module.json records in reference.order; historical targets retain their order. Deployment must reconcile the stored method-map cursor.')
+        methods.update(source_path='skills/*/module.json; skills/omicstat/registry.json',source_sha256=hashlib.sha256(out['skills/omicstat/registry.json'].encode()).hexdigest(),order_rule='Accepted reference-enabled module.json records in reference.order; historical targets retain their order. Deployment must reconcile the stored method-map cursor.')
         methods['modules']=[{'module':m['name'],'entry_script':m['entry'],'entry_status':'implemented_routed'} for m in refs]
         out[path]=dump_reference(methods)
         path='reference_service/app/schemas/literature_request.v1.json'
@@ -92,7 +96,8 @@ def generated(root=ROOT):
         if BEGIN not in text:text+='\n'+BEGIN+'\n'+END+'\n'
         out[str(pp.relative_to(root))]=replace_block(text,body)
         text=out[str(sk.relative_to(root))]
-        for heading in HEADINGS:
+        # Calling-format SKILL.md files (docs/CALLING_SKILL_MD_SPEC.md) own their headings.
+        for heading in ([] if '## Minimal Calling Example' in text else HEADINGS):
             if '## '+heading not in text:text+='\n## '+heading+'\n'
         out[str(sk.relative_to(root))]=text
         anchors=folder/m['anchors'];pack=root/'acceptance/exemplars'/m['name']/'PACK.md'

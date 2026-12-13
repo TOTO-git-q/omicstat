@@ -6,6 +6,7 @@
   "entry": "scripts/run_seurat_qc.R",
   "version": "1.0.0",
   "qc_prefix": "SQ",
+  "primary_package": "Seurat",
   "engine_packages": [
     "Seurat",
     "SeuratObject"

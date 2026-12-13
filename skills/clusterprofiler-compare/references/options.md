@@ -15,6 +15,7 @@ observed literature values are context, never automatic defaults.
 | `--database` | GO | no | gene_set_db |
 | `--ontology` | BP | no | gene_set_db |
 | `--pool` | none | conditional; see parameters.md | none |
+| `--organism` | human | no | none |
 | `--key-type` | ENTREZID | no | none |
 | `--min-size` | 10 | no | none |
 | `--max-size` | 500 | no | none |

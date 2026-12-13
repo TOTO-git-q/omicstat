@@ -11,8 +11,8 @@
 | --mode | all | enum: All cluster markers or specified identity contrast | locked formals / transport contract |
 | --ident-1 | none | string: Identity numerator for contrast mode | locked formals / transport contract |
 | --ident-2 | none | string: Identity denominator; absent compares all other cells | locked formals / transport contract |
-| --min-pct | 0.01 | num: Minimum expression fraction screening | locked formals / transport contract |
-| --logfc-threshold | 0.1 | num: Pretest screening threshold in log2 units; not a minimum effect test | locked formals / transport contract |
+| --min-pct | 0.1 | num: Minimum expression fraction screening | locked formals / transport contract |
+| --logfc-threshold | 0.25 | num: Pretest screening threshold in log2 units; not a minimum effect test | locked formals / transport contract |
 | --only-pos | true | enum: Return positive markers only; official PBMC vignette TRUE | locked formals / transport contract |
 | --test | wilcox | enum: Native marker statistical test | locked formals / transport contract |
 | --assay | none | string: Optional marker assay override; absent uses upstream assay | locked formals / transport contract |

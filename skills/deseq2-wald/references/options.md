@@ -19,6 +19,7 @@ observed literature values are context, never automatic defaults.
 | `--reference` | (required) | yes | design |
 | `--target` | (required) | yes | design |
 | `--covariates` | none | no | design |
+| `--sv-from-run` | none | no | none |
 | `--min-count` | 10 | no | prefilter |
 | `--min-samples` | 0 | no | prefilter |
 | `--alpha` | 0.05 | no | padj_cutoff |

@@ -1,5 +1,6 @@
 {
   "module": "seurat-integrate",
+  "module_version": "1.0.0",
   "note": "Formals probed in omicstat-r:2026.09.1; policy 2026-09-29 overrides unfrozen S1 drafts.",
   "package_versions": {
     "Seurat": "5.5.1",
@@ -19,6 +20,99 @@
     "SeuratObject::Embeddings"
   ],
   "calls": [
+    {
+      "fn": "Seurat::IntegrateLayers",
+      "method": "IntegrateLayers",
+      "site_requires": [
+        "k.anchor"
+      ],
+      "args": {
+        "orig.reduction": {
+          "value": "\"pca\"",
+          "source": "explicit user input / locked function default; parameter policy 2026-09-29",
+          "pack": "D; C",
+          "function_default": "\"pca\""
+        },
+        "assay": {
+          "value": "assay",
+          "source": "explicit user input / locked function default; parameter policy 2026-09-29",
+          "pack": "D; C",
+          "function_default": "NULL"
+        },
+        "features": {
+          "value": "NULL",
+          "source": "explicit user input / locked function default; parameter policy 2026-09-29",
+          "pack": "D; C",
+          "function_default": "NULL"
+        },
+        "layers": {
+          "value": "NULL",
+          "source": "explicit user input / locked function default; parameter policy 2026-09-29",
+          "pack": "D; C",
+          "function_default": "NULL"
+        },
+        "scale.layer": {
+          "value": "\"scale.data\"",
+          "source": "explicit user input / locked function default; parameter policy 2026-09-29",
+          "pack": "D; C",
+          "function_default": "\"scale.data\""
+        },
+        "object": {
+          "value": "x",
+          "source": "explicit user input / locked function default; parameter policy 2026-09-29",
+          "pack": "D; C",
+          "function_default": ""
+        },
+        "method": {
+          "value": "Seurat::CCAIntegration or Seurat::RPCAIntegration, chosen by --method",
+          "source": "explicit user input / locked function default; parameter policy 2026-09-29",
+          "pack": "D; C",
+          "function_default": ""
+        },
+        "new.reduction": {
+          "value": "reduction",
+          "source": "explicit user input / locked function default; parameter policy 2026-09-29",
+          "pack": "D; C",
+          "function_default": "<absent>"
+        },
+        "dims": {
+          "value": "seq_len(a$dims)",
+          "source": "explicit user input / locked function default; parameter policy 2026-09-29",
+          "pack": "D; C",
+          "function_default": "<absent>"
+        },
+        "k.filter": {
+          "value": "os_seurat_option(a,\"integrate-k-filter\",NA)",
+          "source": "explicit user input / locked function default; parameter policy 2026-09-29",
+          "pack": "D; C",
+          "function_default": "<absent>"
+        },
+        "k.weight": {
+          "value": "os_seurat_option(a,\"integrate-k-weight\",100)",
+          "source": "explicit user input / locked function default; parameter policy 2026-09-29",
+          "pack": "D; C",
+          "function_default": "<absent>"
+        },
+        "k.anchor": {
+          "value": "os_seurat_option(a,\"integrate-k-anchor\",5)",
+          "source": "explicit user input / locked function default; parameter policy 2026-09-29",
+          "pack": "D; C",
+          "function_default": "<absent>"
+        },
+        "k.score": {
+          "value": "os_seurat_option(a,\"integrate-k-score\",30)",
+          "source": "explicit user input / locked function default; parameter policy 2026-09-29",
+          "pack": "D; C",
+          "function_default": "<absent>"
+        },
+        "verbose": {
+          "value": "FALSE",
+          "source": "explicit user input / locked function default; parameter policy 2026-09-29",
+          "pack": "D; C",
+          "function_default": "<absent>"
+        }
+      }
+    },
     {
       "fn": "harmony::harmony_options",
       "method": "harmony_options",
@@ -166,6 +260,9 @@
     {
       "fn": "Seurat::IntegrateLayers",
       "method": "IntegrateLayers",
+      "site_excludes": [
+        "k.anchor"
+      ],
       "args": {
         "orig.reduction": {
           "value": "\"pca\"",

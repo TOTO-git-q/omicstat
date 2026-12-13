@@ -7,8 +7,9 @@ list_modules; an unquoted colon inside the description silently produced an
 empty summary once (limma-voom, found by the full-suite run on 2026-10-01).
 This check runs without PyYAML: it validates the shape that the suite uses --
 a block of `key: value` lines where a value is a scalar, a quoted scalar or a
-`>`/`|` block -- and refuses any scalar value that contains `: ` or ends with
-`:` unless it is quoted.
+`>`/`|` block or a YAML flow list of identifier tokens such as
+`modality: [bulk_rnaseq, scrnaseq]` -- and refuses any other scalar value that
+contains `: `, ends with `:` or starts with a YAML indicator unless it is quoted.
 
 Usage: python3 tools/check_skill_frontmatter.py [suite_root]
 Exit 0 when every file passes; 1 otherwise (problems are printed).
@@ -20,6 +21,8 @@ import sys
 
 ROOT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 KEY = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):(?:\s+(.*))?$")
+# A flow list of plain identifier tokens parses the same in every YAML reader.
+FLOW_LIST = re.compile(r"^\[\s*(?:[A-Za-z_][A-Za-z0-9_.-]*\s*(?:,\s*[A-Za-z_][A-Za-z0-9_.-]*\s*)*)?\]$")
 
 
 def check(path):
@@ -52,7 +55,8 @@ def check(path):
             keys[key] = body
             i = j
             continue
-        if value and not (value[0] in "\"'" and value[-1] == value[0] and len(value) > 1):
+        quoted = value and value[0] in "\"'" and value[-1] == value[0] and len(value) > 1
+        if value and not quoted and not FLOW_LIST.match(value):
             if ": " in value or value.endswith(":") or value[0] in "[{&*!|>%@`":
                 problems.append("line %d: value of '%s' must be quoted (it contains ': ' or starts with a YAML indicator): %r"
                                 % (i + 2, key, value[:80]))

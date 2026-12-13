@@ -11,6 +11,7 @@
     "version",
     "qc_prefix",
     "engine_packages",
+    "primary_package",
     "refdata",
     "handoff",
     "figure_builders",
@@ -81,6 +82,11 @@
         "minLength": 1
       },
       "uniqueItems": true
+    },
+    "primary_package": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Engine package the module implements (listed in engine_packages), or omicstat for in-house omicstat-* modules; validated instead of the module-name prefix."
     },
     "refdata": {
       "type": "array",

@@ -1,41 +1,47 @@
 ---
 name: deseq2-lrt
-description: >
-  Run a DESeq2 likelihood ratio test of nested bulk RNA-seq count models and produce a joint-test table, displays and filled Methods draft. Triggers: LRT, multi-group differential expression, time course, interaction, 似然比检验, 时间序列, 多组比较. Use for an explicit full/reduced design. NOT for one prespecified two-group contrast (use deseq2-wald); NOT for sample quality assessment (use deseq2-qc); NOT for microarray data (use limma-array).
+description: Test whether a set of design terms improves the fit of raw bulk RNA-seq counts with the DESeq2 likelihood ratio test, for multi-group and time-course designs.
+modality: [bulk_rnaseq]
+lane: R
+empirical_hits: 18
 ---
-# deseq2-lrt
+## When to Use / Do Not Use
+- Use: three or more groups tested jointly, or a time course, on raw integer counts (`--full` against `--reduced`).
+- Use: an omnibus test with batch kept in both formulas (`--adjust`).
+- Do not use: one two-level contrast with a signed log2 fold change (use `deseq2-wald`).
+- Do not use: a ranked list for GSEA; the LRT statistic has no sign (use `deseq2-wald`).
 
-## When to use / when not
-Use for a nested full and reduced design whose removed terms are tested jointly, including multi-level or interaction/time-course designs. Use deseq2-wald for a single Wald contrast and deseq2-qc for sample QC. The LRT P value does not test the one displayed log2 fold change.
+## Canonical Pipeline Position
+`deseq2-qc` --(count_matrix, sample_table)--> **deseq2-lrt** --(feature_table)--> report
+Pipelines: `CP-006-bulk_rnaseq-core`
 
-## Input requirements
-Raw nonnegative integer features-by-samples counts; matching sample table. The two one-sided formulas must be full rank and nested. Give `--min-samples` explicitly. Each full-design cell needs biological replicates. `--from-run` accepts deseq2-qc handoff; batch-corrected matrices are refused.
+## Key Parameters & Empirical Defaults
+| Flag | Default | Empirical consensus | Guidance |
+|---|---|---|---|
+| `--full` | required | - | formula with the terms under test, e.g. `~ batch + time` |
+| `--reduced` | required | - | nested formula without the tested terms |
+| `--adjust` | none | - | terms that must stay in both formulas |
+| `--min-count` | 10 | - | pre-filter count; the tested count is the denominator |
+| `--min-samples` | 0 | - | must be explicit and positive |
+| `--alpha` | 0.05 | padj 0.01 (4) | FDR level; state the value, do not copy the majority |
+| `--report-coef` | none | - | one coefficient reported as log2fc; the test itself is omnibus |
+| `--group-col` | none | - | colours figures only |
 
-## Run
-`Rscript scripts/run_deseq2_lrt.R --counts counts.tsv --samples samples.csv --full '~ strain + minute + strain:minute' --reduced '~ strain + minute' --group-col strain --time-col minute --min-samples 3 --outdir run`
+## Minimal Calling Example
+```json
+{"module": "deseq2-lrt", "engine": "container", "args": {"from-run": "<outdir of the deseq2-qc run>", "full": "~ batch + time", "reduced": "~ batch", "min-samples": 3}}
+```
 
-`--spec` replays a resolved spec. `--pattern-clustering` is an explicit opt-in DEGreport route, requiring `--pattern-genes` and `--time-col`. Defaults and sources for every flag: references/parameters.md.
+## Guardrails & Refusals
+- `OS_INVALID_PARAMETER`: `--full` or `--reduced` is not a formula starting with `~`.
+- `OS_INVALID_DESIGN`: an `--adjust` term is missing from a formula, or a design variable has missing values.
+- `OS_MISSING_PARAMETER`: no explicit `--min-samples`, or `--group-col` cannot be inferred.
+- `OS_QC_BLOCKER`: fewer than two biological replicates in a tested level.
+- Trap: reading the LRT statistic as a direction; only a named coefficient carries a sign.
 
-### Via MCP
-Use `omicstat_run` with `module="deseq2-lrt"` and the same arguments, then `omicstat_read`. The entry script's `--help` is the typed flag list.
-
-## What gets produced
-`tables/feature_table.csv`, complete `tables/deseq2_lrt_results_full.csv`, normalized counts, VST matrix, size factors, results JSON with both formulas/tested terms/df/coefficient, QC, provenance, handoff and filled draft. A top heatmap is written when at least two features meet `padj < alpha`; a trajectory figure is also written when `--time-col` is given. Figures use the shared figure layer.
-
-## Reading the results
-`stat` is nonnegative LRT deviance, and `padj` measures joint significance. `log2fc` is one explicitly named or DESeq2-default coefficient; it is not the effect of the joint test. No fold-change cutoff is applied to LRT significance. For one effect, run a separately prespecified Wald contrast. See references/reporting-templates.md and method-basis.md.
-
-## When a QC rule fires
-Read `qc/qc_results.csv`. DL-01..03 block fitting and withhold the draft. DL-13 is an informational reminder on every completed run. Rule criteria and sources: references/qc-rules.md.
-
-## Known limitations
-Pattern clustering with `DEGreport::degPatterns` is exploratory and uses an explicit input-gene list and metadata fields. `--adjust` terms are checked only when named; the module does not infer the intended adjustment set. No LFC shrinkage or directional ranked list is produced for a joint LRT. A heatmap/trajectory needs at least two significant features.
-
-## Reference files
-- references/parameters.md: flag and package-call decisions
-- references/method-basis.md: L1 and PACK evidence
-- references/qc-rules.md: DL-01..DL-13
-- references/reporting-templates.md: filled draft text
-- references/troubleshooting.md: typed-error remedies
-
-Optional --pattern-clustering (default off) requires --pattern-genes and --time-col; --pattern-group-col and --pattern-options expose the native DEGreport workflow. See references/parameters.md for all locked defaults and outputs. Query reference_advise and reference_search before gene-selection or clustering choices.
+## Outputs & Figures
+- `tables/feature_table.csv`: one row per tested feature (pvalue, padj, optional reported coefficient).
+- `tables/deseq2_lrt_results_full.csv`: full results with the LRT statistic.
+- `qc/qc_results.csv`: replicate and design rules.
+- `results/deseq2_lrt_results.json`: counts, design and settings.
+- Figures: top-feature heatmap, trajectory plot with `--time-col`.

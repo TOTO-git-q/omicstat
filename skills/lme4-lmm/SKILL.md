@@ -1,43 +1,46 @@
 ---
 name: lme4-lmm
-description: >
-  Gaussian linear mixed-effects models for repeated subjects. Candidate only; explicit declarations and development-mode are required.
+description: Fit a Gaussian linear mixed-effects model with lme4 for repeated measurements per biological subject from an explicit fixed and random-effects formula.
+modality: [bench_stats]
+lane: R
+empirical_hits: 26
 ---
+## When to Use / Do Not Use
+- Use: a continuous endpoint measured repeatedly on the same subjects, with a random intercept per subject.
+- Use: fixed effects such as group, time and their interaction, with a stated estimation method.
+- Do not use: one measurement per subject (use `omicstat-groupcompare`).
+- Do not use: a saturating dose-response curve per subject (use `nlme-dose`).
 
-# lme4-lmm
+## Canonical Pipeline Position
+`(start)` --(long CSV, one row per measurement)--> **lme4-lmm** --(development_lmerMod)--> `emmeans-contrast`
+Pipelines: `CP-011-bench_stats-core`
 
-## When to use / when not
-Gaussian linear mixed-effects models for repeated subjects. Candidate development use only. Do not interpret exploratory fixture runs as clinical evidence or production acceptance. See the source-science limitations in references/source-evidence/SKILL.md.
+## Key Parameters & Empirical Defaults
+| Flag | Default | Empirical consensus | Guidance |
+|---|---|---|---|
+| `--response` | required | - | numeric endpoint column |
+| `--subject` | required | - | biological-unit grouping column |
+| `--formula` | required | - | explicit fixed terms plus a random intercept term for the subject |
+| `--estimation` | required | - | REML or ML; ML is needed to compare fixed-effect structures |
+| `--singular-tolerance` | required | - | tolerance of the singular-fit check |
+| `--ci-level` | required | - | confidence level of the intervals |
+| `--effect-plot` | off | - | adds a fixed-effect forest plot |
 
-## Input requirements
-A real StudyContract JSON is required; the engine computes its byte SHA256. Declare biological units, design, scale, reference and multiplicity before inspecting significance. Technical repeats never increase biological sample size. See references/parameters.md and tests/acceptance.json.
-
-## Run
-Run from the module directory with a new output directory. A prior run can be replayed with --spec and a different --outdir. Required scientific options have no inferred defaults.
-
-```sh
-Rscript scripts/run_lme4_lmm.R --input /path/to/fixtures/sleepstudy.csv --response Reaction --subject Subject --formula Reaction ~ period * cohort + (1 | Subject) --estimation REML --singular-tolerance .0001 --ci-level .95 --study-contract /path/to/fixtures/contract.json --development-mode --seed 20261015 --outdir /path/to/new-run
+## Minimal Calling Example
+```json
+{"module": "lme4-lmm", "engine": "container", "args": {"input": "/workspace/repeated.csv", "response": "Reaction", "subject": "Subject", "formula": "Reaction ~ period * cohort + (1 | Subject)", "estimation": "REML", "singular-tolerance": 0.0001, "ci-level": 0.95, "seed": 20260925, "development-mode": true}}
 ```
 
-## What gets produced
-Tables, typed candidate handoff, provenance and replay specification, QC and shared figures. Native model objects stay quarantined. The current module is candidate, with golden/seal stages deferred_by_owner.
+## Guardrails & Refusals
+- `OS_MODULE_UNSEALED`: `--development-mode` is not given.
+- `OS_INVALID_INPUT`: the response column is missing or not numeric.
+- `OS_CONTRACT_MISMATCH`: the bound study contract digest does not match the contract file.
+- `OS_UNKNOWN_FLAG`: a flag that the module does not declare.
+- Trap: a singular fit means a variance component sits at its boundary; simplify the random-effects structure.
 
-## Reading the results
-Read QC first. Report effect direction, confidence interval, biological n and multiplicity family. Printed anchors are in tests/anchors.json with absolute tolerances and explicit scope; original obtained/pass fields are not reused as current test results.
-
-## When a QC rule fires
-Any blocker prevents manuscript inference. Resolve input/design problems upstream; never bypass them or relabel technical repeats. tests/refusals.csv binds typed nonzero entry-point refusals.
-
-## Known limitations
-No owner visual/scientific acceptance or production seal. Cloud developer package versions may differ from the original R4.6.1 image. Historical source evidence is archived with its commit and is not fresh acceptance. The 24 canonical table comparison requires the independently preserved evidenceH manifest; absence is a blocked gate, not a pass.
-
-## Reference files
-- references/parameters.md: declared CLI interface
-- installed_api.json and scripts/calls_registry.json: source candidate API evidence
-- tests/anchors.json, tests/acceptance.json, tests/refusals.csv: executable checks
-- references/source-evidence/provenance.json: exact source snapshot provenance
-- ../_shared/STUDY_CONTRACT.md: shared byte/hash contract
-
-## P0-13B2 longitudinal handoff
-
-The fitter is unchanged. For an explicitly prespecified categorical group-by-time Gaussian model, pass its verified candidate handoff to `emmeans-contrast --longitudinal`. The post-fit port comes from `TOTO-git-q/medstat@12292d020ef4a8575a3a1db880b81786ee3547fa:skills/longitudinal-change/` and requires the same model and finite df method for means, per-time contrasts and interaction tests. No fit or random-effects fallback is performed by the port. Biological-unit/time duplicates, changed group membership, empty group-time cells, degenerate random covariance and missing declared chronology refuse rather than altering the design. See `../emmeans-contrast/references/longitudinal-validation.md`. Native acceptance and a registered real owner example remain pending.
+## Outputs & Figures
+- `tables/fixed_effects.csv`: fixed-effect estimates with intervals.
+- `tables/variance_components.csv`: random-effect variances and residual variance.
+- `tables/model_summary.csv`: fit statistics and the singularity check.
+- `tables/effect_table.csv`: canonical effect table.
+- Figures: residuals, response profile, subject profiles.

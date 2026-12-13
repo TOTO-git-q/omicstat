@@ -6,6 +6,7 @@
   "entry": "scripts/run_proda_diff.R",
   "version": "0.1.0",
   "qc_prefix": "PD",
+  "primary_package": "proDA",
   "engine_packages": [
     "proDA"
   ],
@@ -149,6 +150,5 @@
       "validation_rounds": 0,
       "note": "Owner accepted execution on 2026-10-20. Search terms have no screened corpus or curated evidence yet; no scientific default is inferred."
     }
-  },
-  "lane_image": "omicstat-r:2026.10.4"
+  }
 }

@@ -6,6 +6,7 @@
   "entry": "scripts/run_dropletutils_emptydrops.R",
   "version": "0.1.0",
   "qc_prefix": "EDP",
+  "primary_package": "DropletUtils",
   "engine_packages": [
     "DropletUtils",
     "BiocParallel",

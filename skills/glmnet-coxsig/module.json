@@ -6,6 +6,7 @@
   "entry": "scripts/run_glmnet_coxsig.R",
   "version": "0.1.0",
   "qc_prefix": "CXS",
+  "primary_package": "glmnet",
   "engine_packages": [
     "glmnet",
     "survival",
@@ -564,6 +565,5 @@
     "max_bootstrap_requested": 2000,
     "max_calibration_bins": 10,
     "min_calibration_bin_subjects": 10
-  },
-  "lane_image": "omicstat-r:2026.10.4"
+  }
 }

@@ -1,31 +1,48 @@
 ---
 name: maftools-landscape
-description: "Summarize somatic mutation MAFs using maftools, with oncoplot, variant summaries, TMB and pairwise interactions. Triggers: maftools, MAF, oncoplot, 突变景观. Not for variant calling or driver discovery."
+description: Summarize a somatic MAF with maftools as an oncoplot, tumor mutation burden against a declared callable territory, gene summaries and co-occurrence tests.
+modality: [genomics_wes_wgs]
+lane: R
+empirical_hits: 17
 ---
-# maftools-landscape
-Input: standard MAF with the required maftools fields, optional clinical TSV keyed by Tumor_Sample_Barcode. Supply --call-source with caller, accession, genome build and filtering, and exactly one of --capture-size (callable territory in Mb) or --capture-regions (offline chrom/start/end TSV with --capture-regions-source). --input accepts raw MAF; --from-run consumes verified maf_file or native MAF.
+## When to Use / Do Not Use
+- Use: a somatic MAF from WES or WGS calling, to see the mutation landscape of a cohort.
+- Use: tumor mutation burden in mutations per Mb with an explicit callable territory.
+- Do not use: survival or clinical associations of mutations (use `survival-expr`).
+- Do not use: germline variants or a panel without a declared callable territory.
 
-Run: Rscript scripts/run_maftools_landscape.R --input tcga_laml.maf.gz --clinical tcga_laml_annot.tsv --call-source TCGA-LAML-vignette --capture-size 50 --outdir run. The 50 Mb example is not an assay estimate. --spec replays resolved options.
+## Canonical Pipeline Position
+`(start)` --(MAF file or verified MAF run)--> **maftools-landscape** --(MAF)--> report
+Pipelines: `CP-036-genomics_wes_wgs-core`
 
-Outputs: native MAF RDS, unchanged native variant/silent/sample/gene/clinical/TMB/interaction CSV tables, clinical join ledger, suite oncoplot and variant-summary figures, Methods draft, provenance and neutral handoff. Interactions preserve raw and adjusted P; plots are descriptive. The MAF contains observed samples; clinical-only rows are not assumed mutation-free. No CADD or licence-gated annotation is used.
+## Key Parameters & Empirical Defaults
+| Flag | Default | Empirical consensus | Guidance |
+|---|---|---|---|
+| `--call-source` | required | - | caller, genome build and filters of the MAF |
+| `--capture-size` | none | - | callable territory in Mb; or give `--capture-regions` |
+| `--capture-regions` | none | - | region TSV; needs `--capture-regions-source` |
+| `--clinical` | none | - | TSV with Tumor_Sample_Barcode |
+| `--use-all` | true | - | include every Mutation_Status value |
+| `--remove-duplicates` | true | - | drop repeated variants |
+| `--top` | 10 | - | genes in the oncoplot; display only |
+| `--ignore-cnv` | true | - | exclude copy number from TMB |
+| `--interaction-top` | 25 | - | gene universe of the co-occurrence test |
 
-Options and exact defaults are in references/options.md and --help. Default oncoplot top=10 follows the official vignette; ranking uses mutated sample counts with deterministic ties and waterfall sample order. The oncoplot uses the suite's ggplot builder; it does not expose maftools native cosmetic plot options. --interaction-genes overrides --interaction-top. All interaction pairs are retained. TMB uses package default point-mutation classes with explicit CNV policy, not a new class definition.
+## Minimal Calling Example
+```json
+{"module": "maftools-landscape", "engine": "container", "args": {"input": "/workspace/somatic.maf", "call-source": "Mutect2 hg38 PASS filter", "capture-size": 50}}
+```
 
-## 待裁决 / choosing options
-- Before choosing `--call-source`, query `reference_advise(module="maftools-landscape", …)` and `reference_search`; if no curated evidence applies, show the locked default/vignette example and ask the user.
-- Before choosing `--capture-size`, query `reference_advise(module="maftools-landscape", …)` and `reference_search`; if no curated evidence applies, show the locked default/vignette example and ask the user.
-- Before choosing `--non-synonymous`, query `reference_advise(module="maftools-landscape", …)` and `reference_search`; if no curated evidence applies, show the locked default/vignette example and ask the user.
-- Before choosing `--use-all`, query `reference_advise(module="maftools-landscape", …)` and `reference_search`; if no curated evidence applies, show the locked default/vignette example and ask the user.
-- Before choosing `--is-tcga`, query `reference_advise(module="maftools-landscape", …)` and `reference_search`; if no curated evidence applies, show the locked default/vignette example and ask the user.
-- Before choosing `--remove-duplicates`, query `reference_advise(module="maftools-landscape", …)` and `reference_search`; if no curated evidence applies, show the locked default/vignette example and ask the user.
-- Before choosing `--rm-flags`, query `reference_advise(module="maftools-landscape", …)` and `reference_search`; if no curated evidence applies, show the locked default/vignette example and ask the user.
-- Before choosing `--top`, query `reference_advise(module="maftools-landscape", …)` and `reference_search`; if no curated evidence applies, show the locked default/vignette example and ask the user.
-- Before choosing `--interaction-top`, query `reference_advise(module="maftools-landscape", …)` and `reference_search`; if no curated evidence applies, show the locked default/vignette example and ask the user.
-- Before choosing `--interaction-genes`, query `reference_advise(module="maftools-landscape", …)` and `reference_search`; if no curated evidence applies, show the locked default/vignette example and ask the user.
-- Before choosing `--ignore-cnv`, query `reference_advise(module="maftools-landscape", …)` and `reference_search`; if no curated evidence applies, show the locked default/vignette example and ask the user.
-- Before choosing `--cn-table`, query `reference_advise(module="maftools-landscape", …)` and `reference_search`; if no curated evidence applies, show the locked default/vignette example and ask the user.
-- Before choosing `--cn-level`, query `reference_advise(module="maftools-landscape", …)` and `reference_search`; if no curated evidence applies, show the locked default/vignette example and ask the user.
+## Guardrails & Refusals
+- `OS_MISSING_PARAMETER`: neither `--capture-size` nor `--capture-regions`, or regions without a source declaration.
+- `OS_INVALID_INPUT`: the input is not a MAF object or holds no samples.
+- `OS_MISSING_COLUMN`: the clinical table lacks Tumor_Sample_Barcode.
+- `OS_CONFLICTING_PARAMETERS`: read policies given for a MAF that was already read upstream.
+- Trap: a TMB computed on the wrong callable territory is off by that factor.
 
-Choose interaction genes before testing, tied to the biological question; a higher top N expands multiplicity. Choose top only for readable display, retain full tables. Use isTCGA only when 12-character patient IDs are intended. Changing class and duplicate policies changes counts. No automatic TMB high/low cutoff or clinical hypothesis test. S2 build awaits independent S3.
-
-`--capture-regions` is the mutually exclusive alternative to `--capture-size`; use an offline native chrom/start/end TSV and declare `--capture-regions-source` (source/build/version). Consult `reference_advise` and `reference_search` before choosing territory; ask the user when unspecified. Full variants/summaries remain available, while native tmb subsets to the supplied regions and uses sum(end-start) as territory.
+## Outputs & Figures
+- `tables/tmb.csv`: mutations per Mb for each sample.
+- `tables/gene_summary.csv`: mutation counts per gene.
+- `tables/sample_summary.csv`: variant classes per sample.
+- `tables/interactions.csv`: co-occurrence and mutual exclusivity tests.
+- Figures: oncoplot, mutation summary, TMB plot.

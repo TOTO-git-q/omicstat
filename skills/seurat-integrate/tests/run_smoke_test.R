@@ -36,6 +36,16 @@ layer_args <- base[!seq_along(base) %in% c(3,4)]; layer_args[match("--dims",laye
 layer <- file.path(scratch,"integrate_layers"); run("seurat-integrate",c(layer_args,"--method","HarmonyIntegration","--outdir",layer))
 z <- readRDS(file.path(layer,"objects/seurat.rds")); check(ncol(z)==2000L && "harmony" %in% names(z@reductions),"HarmonyIntegration layer route")
 layer_draft <- paste(readLines(file.path(layer,"draft/methods_results.md")),collapse="\n")
+# CCA and RPCA anchor routes through IntegrateLayers: same split-layer workflow, direct native replay.
+for(route in c("CCAIntegration","RPCAIntegration")) {
+ anchor_out <- file.path(scratch,paste0("integrate_",route)); run("seurat-integrate",c(layer_args,"--method",route,"--outdir",anchor_out))
+ w <- readRDS(file.path(anchor_out,"objects/seurat.rds")); red <- if(route=="CCAIntegration") "integrated.cca" else "integrated.rpca"
+ check(ncol(w)==2000L && red %in% names(w@reductions) && ncol(SeuratObject::Embeddings(w[[red]]))==ncol(SeuratObject::Embeddings(w[["pca"]])),paste(route,"layer route"))
+ v <- readRDS(file.path(cluster,"objects/seurat.rds")); v[["RNA"]] <- split(v[["RNA"]],f=v$stim); set.seed(42)
+ v <- Seurat::IntegrateLayers(object=v,method=if(route=="CCAIntegration") Seurat::CCAIntegration else Seurat::RPCAIntegration,orig.reduction="pca",new.reduction=red,dims=1:10,k.filter=NA,k.weight=100,k.anchor=5,k.score=30,verbose=FALSE)
+ check(isTRUE(all.equal(abs(SeuratObject::Embeddings(w[[red]])),abs(SeuratObject::Embeddings(v[[red]])),tolerance=1e-6)),paste("REPLAY native",route,"embeddings"))
+ check(any(grepl(paste0("route=",route),readLines(file.path(anchor_out,"draft/methods_results.md")),fixed=TRUE)),paste(route,"resolved Methods"))
+}
 check(grepl(sprintf("first %d PCs",ncol(SeuratObject::Embeddings(z[["harmony"]]))),layer_draft,fixed=TRUE) && grepl("first 10 corrected dimensions",layer_draft,fixed=TRUE),"layer integration reports full input PCs separately from graph/UMAP dimensions")
 paths <- c("tables/harmony.csv","tables/batch_clusters.csv")
 if(Sys.getenv("OMICSTAT_WRITE_GOLDEN")=="1") os_golden_write(mod,out,paths)

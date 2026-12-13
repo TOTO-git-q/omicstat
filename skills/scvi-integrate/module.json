@@ -6,6 +6,7 @@
   "entry": "scripts/run_scvi_integrate.py",
   "version": "1.2.0",
   "qc_prefix": "VI",
+  "primary_package": "scvi-tools",
   "engine_packages": [
     "anndata",
     "scanpy",
@@ -250,15 +251,12 @@
     },
     {
       "flag": "--n-latent",
-      "default": "none",
-      "source": "actual CLI declaration; conditional guard reviewed",
+      "default": 30,
+      "source": "actual CLI declaration",
       "required": false,
-      "conditional_required": true,
+      "conditional_required": false,
       "type_label": "int in [2, 1000]",
-      "role": "scientific",
-      "required_when": [
-        "Training a new latent model rather than reusing --latent-from-run."
-      ]
+      "role": "scientific"
     },
     {
       "flag": "--leiden-resolution",

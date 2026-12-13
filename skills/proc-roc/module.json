@@ -6,6 +6,7 @@
   "entry": "scripts/run_proc_roc.R",
   "version": "0.1.0",
   "qc_prefix": "ROC",
+  "primary_package": "pROC",
   "engine_packages": [
     "pROC"
   ],
@@ -419,6 +420,5 @@
       "role": "execution"
     }
   ],
-  "ported_from": "TOTO-git-q/medstat@12292d020ef4a8575a3a1db880b81786ee3547fa:skills/diagnostic-accuracy/",
-  "lane_image": "omicstat-r:2026.10.4"
+  "ported_from": "TOTO-git-q/medstat@12292d020ef4a8575a3a1db880b81786ee3547fa:skills/diagnostic-accuracy/"
 }

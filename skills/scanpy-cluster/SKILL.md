@@ -1,75 +1,47 @@
 ---
 name: scanpy-cluster
-description: >
-  Normalize, find variable genes, cluster and embed AnnData cells and export auditable tables, a handoff object and an R figure request.
-  Use for scanpy single-cell workflows. NOT for condition-level cell-as-replicate tests
-  (use muscat-pseudobulk). Inputs remain within the scverse front-end ecosystem.
+description: Normalize, select variable genes, run PCA, build the neighbor graph, cluster with Leiden and embed a QC-complete AnnData object in UMAP.
+modality: [scrnaseq]
+lane: py
+empirical_hits: 97
 ---
-# scanpy-cluster
+## When to Use / Do Not Use
+- Use: a QC-complete AnnData object from `scanpy-qc` that needs normalization, clusters and UMAP.
+- Use: clustering on an existing representation in `obsm` (`--use-rep`), which skips PCA.
+- Do not use: a Seurat front end (use `seurat-cluster`) or a SingleCellExperiment front end (use `scran-cluster`).
+- Do not use: batch correction itself (use `scvi-integrate` after clustering).
 
-## When to use / when not
-Normalize, find variable genes, cluster and embed AnnData cells. This module does not select a biological hypothesis or optimize a result to significance.
-Use muscat-pseudobulk for condition-level expression inference and speckle-propeller for sample-level proportions.
+## Canonical Pipeline Position
+`scanpy-qc` --(AnnData)--> **scanpy-cluster** --(AnnData)--> `scvi-integrate` / `scanpy-annotate` / `scanpy-markers`
+Pipelines: `CP-001-scrnaseq-core/scverse`
 
-## Input requirements
-A local AnnData `.h5ad` with unique cell/gene IDs, a declared raw-count layer, biological sample column, organism and annotation.
-`--from-run` verifies hashes, upstream ecosystem, contract and batch-correction lineage. No network fetch occurs during analysis.
+## Key Parameters & Empirical Defaults
+| Flag | Default | Empirical consensus | Guidance |
+|---|---|---|---|
+| `--n-hvg` | required | 5000 (2) | variable gene count; state it |
+| `--n-pcs` | required | 50 (8) | PCs computed; must be below `--n-hvg`; 30 (7) is close |
+| `--n-neighbors` | required | 10 (9) | graph neighbors; 15 (6) is close; state it |
+| `--resolution` | required | 1 (8) | Leiden resolution; state it |
+| `--min-dist` | 0.5 | 0.3 (3) | UMAP minimum distance; consensus is tied, state it |
+| `--hvg-flavor` | seurat | - | variable gene method |
+| `--scale` | off | - | scaling branch; the cited tutorial omits scaling |
+| `--cluster-col` | cluster | - | name of the output cluster column |
 
-## Run
-```bash
-python scripts/run_scanpy_cluster.py --from-run qc_run --sample-col sample --counts-layer counts --n-hvg 2000 --n-pcs 30 --n-neighbors 15 --resolution 0.5 --species human --annotation declared_release --outdir run_001
+## Minimal Calling Example
+```json
+{"module": "scanpy-cluster", "engine": "container", "args": {"n-hvg": 2000, "n-pcs": 30, "n-neighbors": 15, "resolution": 0.5}}
 ```
-Values in this example illustrate syntax, not recommended QC cutoffs or clustering/training choices.
-`--help` lists every option; required choices have no implicit fallback. See references/parameters.md.
+Also pass the shared flags from-run (or input), species, annotation, sample-col and counts-layer; they are not in this module's own flag declarations.
 
-### Via MCP
-Call `omicstat_describe` for this module, then `omicstat_run` with the documented arguments. The same five MCP tools are used.
-Python computes tables and figure data; MCP dispatches the figure request to the locked R image afterward.
-For direct CLI execution, run `_shared/scripts/render_figure_request.R --run-dir <outdir>` in that R image.
+## Guardrails & Refusals
+- `OS_INVALID_PARAMETER`: `--n-pcs` is not below `--n-hvg`, or counts exceed the data dimensions.
+- `OS_INVALID_INPUT`: zero-library cells remain; remove them with `scanpy-qc`.
+- `OS_RESOURCE_LIMIT`: centered PCA would exceed 100 million cell-by-HVG values.
+- `OS_NUMERICAL_DEGENERACY`: too few variable genes for the requested PCA.
+- Trap: tuning `--resolution` to reach an expected cluster count; clusters are descriptive partitions.
 
-## What gets produced
-`tables/*.csv`, `objects/adata.h5ad`, `objects/handoff.json`, `results/scanpy_cluster_results.json`,
-`figure_data/figure_request.json`, `qc/qc_results.csv`, `provenance/provenance.json` and `provenance/resolved_spec.json`.
-`draft/methods_results.md` is withheld if a blocker fires. The R stage creates figures and its render provenance.
-
-## Reading the results
-Read the full tables before their displayed subsets. Report denominators and all chosen parameters.
-Clustering, marker tests and label probabilities do not by themselves establish condition-level effects or external predictive validity.
-Methods and Results use the same result object; templates are in references/reporting-templates.md.
-
-## When a QC rule fires
-Read `YC` rules in references/qc-rules.md. Input/state failures are typed errors; blockers withhold the draft.
-Warnings preserve numerical outputs and require an interpretation decision.
-
-## Known limitations
-CPU-only synchronous execution. scVI/scANVI runs are limited to 20000 cells and 400 requested epochs; completion within the MCP timeout is not guaranteed.
-QC/PC/HVG/resolution choices in tutorials are not automatically adopted. Neutral Python-to-R backends preserve the upstream front-end ecosystem and record OS_ECOSYSTEM_CROSSING.
-Locked-container numerical replay, generated golden baselines and module locks are recorded in acceptance/exemplars/scanpy-cluster/S3_REQUEST.md; independent S3 remains pending.
-
-## Reference files
-parameters.md defines flags and explicit calls; method-basis.md lists official sources; qc-rules.md explains blockers;
-reporting-templates.md contains filled text templates; troubleshooting.md maps errors to actions.
-
-## 待裁决
-
-科学阈值、分析维数/聚类分辨率、训练充分性与标签可信度由用户显式决定；教程示例不作为普适默认。Python-to-R 中性后端保留上游生态并记录 OS_ECOSYSTEM_CROSSING；完整 PACK C 教程规模和跨平台等价性留给所有者及独立 S3。
-
-## Choosing judgement options
-
-Before choosing `--n-hvg`, call `reference_advise(module='scanpy-cluster', ...)` and `reference_search` for published practice. If no curated evidence exists, show the locked L1 tutorial example and ask the user. See `references/options.md` for the extraction key.
-Before choosing `--n-pcs`, call `reference_advise(module='scanpy-cluster', ...)` and `reference_search` for published practice. If no curated evidence exists, show the locked L1 tutorial example and ask the user. See `references/options.md` for the extraction key.
-Before choosing `--n-neighbors`, call `reference_advise(module='scanpy-cluster', ...)` and `reference_search` for published practice. If no curated evidence exists, show the locked L1 tutorial example and ask the user. See `references/options.md` for the extraction key.
-Before choosing `--resolution`, call `reference_advise(module='scanpy-cluster', ...)` and `reference_search` for published practice. If no curated evidence exists, show the locked L1 tutorial example and ask the user. See `references/options.md` for the extraction key.
-Before choosing `--hvg-batch-col`, call `reference_advise(module='scanpy-cluster', ...)` and `reference_search` for published practice. If no curated evidence exists, show the locked L1 tutorial example and ask the user. See `references/options.md` for the extraction key.
-Before choosing `--scale-max`, call `reference_advise(module='scanpy-cluster', ...)` and `reference_search` for published practice. If no curated evidence exists, show the locked L1 tutorial example and ask the user. See `references/options.md` for the extraction key.
-Before choosing `--species`, call `reference_advise(module='scanpy-cluster', ...)` and `reference_search` if interpretation needs scientific judgement. Use declared study metadata for organism, annotation, sample IDs and count-layer roles; if evidence is absent, show the locked L1 example and ask the user.
-Before choosing `--annotation`, call `reference_advise(module='scanpy-cluster', ...)` and `reference_search` if interpretation needs scientific judgement. Use declared study metadata for organism, annotation, sample IDs and count-layer roles; if evidence is absent, show the locked L1 example and ask the user.
-Before choosing `--sample-col`, call `reference_advise(module='scanpy-cluster', ...)` and `reference_search` if interpretation needs scientific judgement. Use declared study metadata for organism, annotation, sample IDs and count-layer roles; if evidence is absent, show the locked L1 example and ask the user.
-Before choosing `--counts-layer`, call `reference_advise(module='scanpy-cluster', ...)` and `reference_search` if interpretation needs scientific judgement. Use declared study metadata for organism, annotation, sample IDs and count-layer roles; if evidence is absent, show the locked L1 example and ask the user.
-
-Before choosing any exposed native option in `references/options.md`, consult `reference_advise` and `reference_search` for this module and the study context. If no curated evidence settles a scientific choice, explain the locked default or cited tutorial example and ask the user. See `references/options.md` for CLI values, JSON formats, and S0 keys (`none` where no extraction key is claimed).
-
-## Choosing judgement options for display
-Before choosing `--cell-list`, `--display-max-per-group`, `--label-placement`, density parameters, or `--use-rep`, consult `reference_advise(module="scanpy-cluster", ...)` first and `reference_search`. No judgement values are invented. See references/display-options.md. Explicit cell-list selection is display only; it cannot feed proportions, pseudobulk, markers or DE.
-
-`--label-style halo` (default `plain`) only changes how embedding labels are drawn: a white halo behind each name and deterministic label spacing with a thin leader when a label moves. It is a rendering choice, not a scientific judgement, and needs no reference consultation.
+## Outputs & Figures
+- `tables/cell_metadata.csv`: cluster label and embedding per cell.
+- `tables/variable_genes.csv`, `tables/pca.csv`, `tables/pca_variance.csv`: HVG flags, PC scores and variance.
+- `objects/adata.h5ad` and `objects/handoff.json`: clustered AnnData and its handoff record.
+- Figures: umap_clusters, umap_samples.

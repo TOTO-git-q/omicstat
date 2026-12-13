@@ -71,6 +71,10 @@ import publication
 import package_identity
 import study_contract as study_contract_builder
 
+# --- omicstat_core re-exports (publication put the suite root on sys.path)
+from omicstat_core import lifecycle, runner, spec  # noqa: E402
+from omicstat_core.envelope import MANIFEST_BUDGET, ARTIFACT_GROUPS, _classify, _scan_artifacts, _TRUE, _QC_RANK, _scan_qc, _ET_REQUIRED, _ET_PREFERRED, _ET_NUMERIC, _ET_LABELLIKE, _ET_FALLBACK_CI, _ET_MAX_ROWS, _ET_FALLBACK_MAX_ROWS, _FT_COLUMNS, _FT_REQUIRED, _FT_PREFERRED, _FT_TEXT, _FT_SIG_ALPHA, _short_num, _read_csv_rows, _scan_effect_tables, _as_list, _degenerate_estimates, _float_or_none, _is_nonfinite, _degenerate_features, _upstream_runs, _OS_CODE, _WARN_HINT, _BARE_WARN_HEADER, _engine_warnings, _structured_warnings, _scan_results, _tail, _dumps, _fit_budget  # noqa: E402,F401
+
 # --------------------------------------------------------------------------
 # Configuration
 # --------------------------------------------------------------------------
@@ -83,6 +87,8 @@ SUITE = os.path.abspath(os.environ.get("OMICSTAT_SUITE_ROOT") or str(Path(__file
 WORKSPACE = os.path.abspath(os.environ.get("OMICSTAT_WORKSPACE") or SUITE)
 SKILLS_DIR = os.path.join(SUITE, "skills")
 ROUTER_SKILL = os.path.join(SKILLS_DIR, "omicstat", "SKILL.md")
+# The machine registry generated from skills/*/module.json by tools/sync_registry.py.
+REGISTRY_JSON = os.path.join(SKILLS_DIR, "omicstat", "registry.json")
 ROUTE_PS1 = os.path.join(SUITE, "bin", "omicstat-r-route.ps1")
 ROUTE_SH = os.path.join(SUITE, "bin", "omicstat-r-route.sh")
 ENV_CONFIG = os.path.join(SUITE, "env", "r-env.json")
@@ -128,14 +134,13 @@ def run_timeout_s(value=None):
 RUN_TIMEOUT_S = run_timeout_s()
 PROGRESS_INTERVAL_S = 30
 HELP_TIMEOUT_S = 300
-MANIFEST_BUDGET = 8000           # characters
+# Post-run validation and provenance probes share this budget after the engine
+# (and render step) used at most RUN_TIMEOUT_S: a run never exceeds the sum.
+POST_RUN_BUDGET_S = 300
 READ_LIMIT = 60000               # characters
 SKILL_LIMIT = 20000              # characters
+JSON_SUMMARY_MAX_BYTES = 64 * 1024 * 1024   # larger JSON is not parsed to summarize
 
-ARTIFACT_GROUPS = (
-    "tables", "figures", "draft", "qc", "provenance", "publication",
-    "machine", "other",
-)
 FIGURE_EXT = {".png", ".pdf", ".jpg", ".jpeg", ".svg", ".tif", ".tiff", ".eps"}
 TEXT_EXT = {".md", ".csv", ".txt", ".json", ".yml", ".yaml", ".tsv"}
 
@@ -152,43 +157,24 @@ _HELP_CACHE: Dict[str, str] = {}
 _SUMMARY_CACHE: Dict[str, str] = {}
 
 mcp = FastMCP("omicstat")
+# Exit paths: stdin EOF (main), SIGHUP/SIGTERM, parent death, idle watchdog.
+_LIFE = lifecycle.Lifecycle(runner.terminate_all, runner.active_count, lifecycle.idle_timeout_s())
 
 
 # --------------------------------------------------------------------------
-# Module registry -- parsed from the router SKILL.md section 1 table so that
-# there is exactly ONE contract for "which script is this module's entry".
-# (Two modules ship an alias runner next to the real one -- target-trial has
-# run_targettrial.R -> run_tte.R and time-dependent-exposure has
-# run_tdexp.R -> run_tde.R -- so globbing run_*.R would be ambiguous.)
+# Module registry -- skills/omicstat/registry.json, compiled from every
+# skills/*/module.json by tools/sync_registry.py, is the ONE contract for "which
+# script is this module's entry".  The router SKILL.md table is its prose view.
 # --------------------------------------------------------------------------
-
-_ROUTER_ROW = re.compile(
-    r"\|\s*`([a-z0-9-]+)`\s*\|\s*`(scripts/run_[A-Za-z0-9_]+\.(?:R|py))`\s*\|"
-)
-# omicstat fork (M0): the suite starts with NO installed modules, so the
-# section-1 table legitimately has a header row and zero data rows.  An empty
-# registry is accepted only when that header row is present; a router file
-# without the table at all is still refused, exactly as before.
-_ROUTER_HEADER = re.compile(
-    r"\|[^|\n]*\|\s*->\s*Module\s*\|\s*CLI entry script\s*\|"
-)
 
 
 def _modules() -> Dict[str, str]:
+    """name -> entry script (relative to the module directory), in routing order."""
     global _MODULES
     with _LOCK:
         if _MODULES is None:
-            with io.open(ROUTER_SKILL, encoding="utf-8") as fh:
-                text = fh.read()
-            rows = _ROUTER_ROW.findall(text)
-            if not rows and not _ROUTER_HEADER.search(text):
-                raise RuntimeError(
-                    "could not parse the module table out of " + ROUTER_SKILL
-                )
-            _MODULES = {}
-            for mod, script in rows:
-                _MODULES[mod] = script
-            log.info("registry: %d modules parsed from router SKILL.md", len(_MODULES))
+            _MODULES = spec.module_entries(spec.load_registry(Path(REGISTRY_JSON)))
+            log.info("registry: %d modules loaded from %s", len(_MODULES), REGISTRY_JSON)
         return _MODULES
 
 
@@ -357,55 +343,35 @@ def _build_cmd(script: str, argv: List[str], engine: str) -> List[str]:
 
 
 def _engine_env(engine: Optional[str]) -> Dict[str, str]:
-    env = dict(os.environ)
+    """Engine environment: host-only control variables removed, lane selected.
+
+    A container run additionally names the read-only roots (workspace, runs
+    root) the router mounts, so --from-run upstream directories are visible.
+    """
+    env = runner.engine_env()
     env.pop("OMICSTAT_R_NATIVE", None)
     if engine == "native":
         env["OMICSTAT_R_NATIVE"] = "1"
         # Hand the router the exact file _native_available() checked.
         env["OMICSTAT_NATIVE_ENV"] = NATIVE_ENV
+    elif engine == "container":
+        roots = []
+        for root in (WORKSPACE, RUNS_ROOT):
+            if os.path.isdir(root) and root != SUITE and root not in roots:
+                roots.append(root)
+        env["OMICSTAT_RO_MOUNTS"] = ":".join(roots)
     return env
 
 
-def _kill_tree(proc) -> None:
-    """Kill the whole process tree BY PID (never by name)."""
-    try:
-        if IS_WINDOWS:
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                           capture_output=True, timeout=60)
-        else:
-            import signal
-            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-    except Exception as exc:                                  # noqa: BLE001
-        log.error("tree kill failed for pid %s: %s", proc.pid, exc)
 
 
 def _exec(cmd: List[str], cwd: str, timeout: int, engine: Optional[str] = None,
           extra_env: Optional[Dict[str, str]] = None):
-    """Run to completion; on timeout kill the whole tree BY PID (never by name)."""
-    started = _dt.datetime.now()
+    """Run to completion; on timeout or cancellation stop the container BY ID and
+    the process group BY PID (never by name).  Returns (rc, out, err, dur, timed_out)."""
     env = _engine_env(engine)
     env.update(extra_env or {})
-    # stdin MUST be DEVNULL. In a stdio MCP server the process's own stdin is
-    # the protocol channel from the client; a child that inherits it blocks
-    # forever the moment R touches its stdin connection, and could eat
-    # protocol bytes. This one keyword is load-bearing.
-    proc = subprocess.Popen(
-        cmd, cwd=cwd, stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        env=env, start_new_session=not IS_WINDOWS,
-    )
-    timed_out = False
-    try:
-        raw_out, raw_err = proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        _kill_tree(proc)
-        proc.kill()
-        raw_out, raw_err = proc.communicate()
-    dur = (_dt.datetime.now() - started).total_seconds()
-    out = (raw_out or b"").decode("utf-8", "replace").replace("\r\n", "\n")
-    err = (raw_err or b"").decode("utf-8", "replace").replace("\r\n", "\n")
-    return proc.returncode, out, err, round(dur, 2), timed_out
+    return runner.run_process(cmd, cwd, timeout, env)
 
 
 def _help_text(module: str) -> str:
@@ -453,70 +419,23 @@ def _flags(module: str) -> List[str]:
 # Path safety
 # --------------------------------------------------------------------------
 
-_ABS_PATH = re.compile(r"^([A-Za-z]:[\\/]|\\\\|/)")
-_REL_PATH = re.compile(r"^\.{0,2}[\\/]|[\\/][^\\/]+\.[A-Za-z0-9]{1,6}$")
 
 
 def _looks_like_path(value: str) -> bool:
-    if not value or len(value) > 4096:
-        return False
-    if _ABS_PATH.search(value):
-        return True
-    # A relative path only counts when it has a separator AND a file extension,
-    # so that a label such as "mg/dL" is not mistaken for one.
-    return bool(_REL_PATH.search(value))
+    return runner.looks_like_path(value)
 
 
 def _under_allowed_root(path: str) -> bool:
-    try:
-        real = os.path.realpath(os.path.abspath(path))
-    except Exception:                                          # noqa: BLE001
-        return False
-    for root in ALLOWED_ROOTS:
-        root_abs = os.path.realpath(os.path.abspath(root))
-        try:
-            inside = os.path.commonpath(
-                [os.path.normcase(real), os.path.normcase(root_abs)]
-            ) == os.path.normcase(root_abs)
-        except ValueError:
-            inside = False
-        if inside:
-            return True
-    return False
+    return runner.under_allowed_root(path, ALLOWED_ROOTS)
 
 
 def _has_link_or_reparse(path: str) -> bool:
-    """Reject every existing component that could redirect an allowed path."""
-    path = os.path.abspath(path)
-    drive, tail = os.path.splitdrive(path)
-    current = drive + os.sep if drive else os.sep
-    for part in tail.replace("/", "\\").split("\\"):
-        if not part:
-            continue
-        current = os.path.join(current, part)
-        if not os.path.lexists(current):
-            continue
-        try:
-            st = os.lstat(current)
-        except OSError:
-            return True
-        if os.path.islink(current) or bool(getattr(st, "st_file_attributes", 0) & 0x400):
-            return True
-    return False
+    return runner.has_link_or_reparse(path)
 
 
-def _guard_path(value: str, what: str, cwd: Optional[str] = None) -> None:
-    if any(part == ".." for part in re.split(r"[\\/]", str(value))):
-        raise ValueError("path refused: %s contains an explicit '..' component" % what)
-    base = cwd or os.getcwd()
-    resolved = value if os.path.isabs(value) else os.path.join(base, value)
-    if not _under_allowed_root(resolved):
-        raise ValueError(
-            "path refused: %s = %r resolves outside the allowed roots (%s)"
-            % (what, value, "; ".join(ALLOWED_ROOTS))
-        )
-    if _has_link_or_reparse(resolved):
-        raise ValueError("path refused: %s traverses a symlink/junction/reparse point" % what)
+def _guard_path(value: str, what: str, cwd: Optional[str] = None) -> str:
+    """Refuse unsafe paths; return the checked absolute path (with ~ expanded)."""
+    return runner.guard_path(value, what, cwd or os.getcwd(), ALLOWED_ROOTS)
 
 
 def _allocate_run_directory(module: str, requested_outdir: Optional[str]):
@@ -541,240 +460,30 @@ def _allocate_run_directory(module: str, requested_outdir: Optional[str]):
 # argv assembly
 # --------------------------------------------------------------------------
 
-def _stringify(value: Any) -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, float):
-        return repr(value) if value != int(value) else str(int(value))
-    return str(value)
 
 
 def _to_argv(module: str, args: Dict[str, Any], cwd: str) -> List[str]:
+    """{flag: value} -> argv.  Flags come from the module --help; every value of a
+    <path>-typed flag is guarded and rendered as the checked absolute path."""
     known = _flags(module)
-    argv: List[str] = []
-    for key, value in args.items():
-        flag = str(key).lstrip("-")
-        if flag not in known:
-            near = difflib.get_close_matches(flag, known, n=3, cutoff=0.0)
-            raise ValueError(
-                "unknown flag '--%s' for module '%s'. Closest known flags: %s. "
-                "The whitelist is parsed from this module's own --help; call "
-                "omicstat_describe('%s') to see all %d."
-                % (flag, module, ", ".join("--" + f for f in near), module, len(known))
-            )
-        if value is None:
-            continue
-        if isinstance(value, bool):
-            if value:
-                argv.append("--" + flag)
-            continue
-        if isinstance(value, (list, tuple)):
-            rendered = ",".join(_stringify(v) for v in value)
-        else:
-            rendered = _stringify(value)
-        for piece in ([rendered] + rendered.split(",") if "," in rendered else [rendered]):
-            if _looks_like_path(piece):
-                _guard_path(piece, "--" + flag, cwd)
-        argv.extend(["--" + flag, rendered])
-    return argv
+
+    def unknown(flag: str) -> ValueError:
+        near = difflib.get_close_matches(flag, known, n=3, cutoff=0.0)
+        return ValueError(
+            "unknown flag '--%s' for module '%s'. Closest known flags: %s. "
+            "The whitelist is parsed from this module's own --help; call "
+            "omicstat_describe('%s') to see all %d."
+            % (flag, module, ", ".join("--" + f for f in near), module, len(known)))
+
+    return runner.build_argv(args, known, runner.path_flags(_help_text(module)), cwd, ALLOWED_ROOTS, unknown)
 
 
 # --------------------------------------------------------------------------
 # Manifest
 # --------------------------------------------------------------------------
 
-def _classify(relpath: str) -> str:
-    return publication.classify_artifact(relpath)
 
-
-def _scan_artifacts(outdir: str):
-    grouped: Dict[str, List[Dict[str, Any]]] = {g: [] for g in ARTIFACT_GROUPS}
-    total = 0
-    files, errors = publication.safe_walk_under(outdir)
-    for rel, full in files:
-        try:
-            size = os.path.getsize(full)
-        except OSError:
-            size = -1
-        grouped[_classify(rel)].append({"name": rel, "bytes": size})
-        total += 1
-    for error in errors:
-        log.warning("artifact scan safety evidence: %s", error)
-    for group in list(grouped):
-        grouped[group].sort(key=lambda item: item["name"])
-        if not grouped[group]:
-            del grouped[group]
-    return grouped, total
-
-
-_TRUE = {"TRUE", "True", "true", "T", "1", "yes"}
-
-
-_QC_RANK = {"critical": 0, "error": 1, "warning": 2, "info": 3}
-
-
-def _scan_qc(outdir: str) -> List[Dict[str, Any]]:
-    # Keep the historical list-shaped field while accepting the suite's known
-    # id/code/qc_id and triggered/status QC dialects. Blocking rows come first,
-    # then by severity: _fit_budget keeps only the head of this list in a
-    # compact response, so a blocker must never sit behind eight warnings.
-    findings = publication.scan_qc(outdir)["findings"]
-    findings.sort(key=lambda h: (not h.get("blocking"), _QC_RANK.get(h.get("severity"), 9), str(h.get("id"))))
-    return findings
-
-
-# --- effect_table: the one payload that really is shared across modules ----
-# The blind-user simulation (research/audit-0902/blind-user-simulation.md
-# "What the tool should return", point 5) established that results.json has no
-# cross-module schema but the effect table does, so the effect table is the
-# manifest's PRIMARY payload and results_summary is demoted to optional.
-# Detection is by COLUMN HEADER, not by filename: file naming is not
-# predictable across modules (*_model_progression.csv, *_subgroup_detail.csv,
-# ...), but _shared/docs/effect_table_schema.md fixes the columns.
-_ET_REQUIRED = set(publication.CORE_EFFECT_COLUMNS)
-_ET_PREFERRED = ["analysis_id", "term", "level", "stratum", "effect_type",
-                 "estimate", "ci_low", "ci_high", "lower", "upper",
-                 "p_value", "n_unweighted", "n_events"]
-# Columns that are the numbers themselves, so they can never serve as a row's
-# identity when falling back to a module-local table.
-_ET_NUMERIC = {"estimate", "ci_low", "ci_high", "lower", "upper", "p_value",
-               "p_adjusted", "se", "std_error", "statistic", "ci_level",
-               "n_unweighted", "n_events", "value"}
-_ET_LABELLIKE = 2      # leading identity columns carried on a module-local table
-_ET_FALLBACK_CI = [("ci_low", "ci_high"), ("lower", "upper")]
-_ET_MAX_ROWS = 20
-_ET_FALLBACK_MAX_ROWS = 60
-
-# --- feature_table: the omics per-feature result table (omicstat fork) -----
-# IMPLEMENTATION_SPEC section 3 step 7 (1): the primary-payload detection
-# gains one more tier for _shared/scripts/feature_table.R's schema.  Detection
-# is by COLUMN HEADER exactly like the effect table; a file qualifies when it
-# carries the core subset below (the full schema has 14 columns).
-_FT_COLUMNS = ["feature_id", "symbol", "contrast", "base_mean", "log2fc",
-               "log2fc_se", "stat", "pvalue", "padj", "method", "shrinkage",
-               "n_group1", "n_group2", "filtered_reason"]
-_FT_REQUIRED = {"feature_id", "log2fc", "pvalue", "padj"}
-_FT_PREFERRED = ["feature_id", "symbol", "contrast", "base_mean", "log2fc",
-                 "log2fc_se", "stat", "pvalue", "padj"]
-_FT_TEXT = {"feature_id", "symbol", "contrast", "method", "shrinkage",
-            "filtered_reason"}
-_FT_SIG_ALPHA = 0.05   # "all features significant" degenerate criterion
-
-
-def _short_num(text: str) -> str:
-    try:
-        val = float(text)
-    except (TypeError, ValueError):
-        return (text or "")[:60]
-    # omicstat fork: a feature table can legitimately carry Inf/-Inf/NaN
-    # (the degenerate log2fc case); int(inf) would raise OverflowError here.
-    if val != val or val in (float("inf"), float("-inf")):
-        return (text or "")[:60]
-    if val == int(val) and abs(val) < 1e15:
-        return str(int(val))
-    return "%.4g" % val
-
-
-def _read_csv_rows(path: str):
-    with io.open(path, encoding="utf-8-sig", newline="") as fh:
-        reader = csv.DictReader(fh)
-        return list(reader.fieldnames or []), list(reader)
-
-
-def _scan_effect_tables(outdir: str):
-    """Return (rows, sources, schema_kind).
-
-    Tier 1: files carrying the shared 20-column effect-table schema.
-    Tier 1b (omicstat; only if tier 1 finds nothing): files carrying the
-    shared feature-table core columns (feature_id, log2fc, pvalue, padj).
-    Tier 2 (only if tiers 1 and 1b find nothing): a module-local estimate
-    table -- an estimate column plus a CI pair plus a p-value and few enough
-    rows to be effect rows rather than plot data. rcs-analysis's
-    point-contrast table is the reference case for tier 2.
-    """
-    tier1, tier_ft, tier2 = [], [], []
-    files, errors = publication.safe_walk_under(outdir)
-    for error in errors:
-        log.warning("effect-table scan safety evidence: %s", error)
-    for rel, full in files:
-            fname = os.path.basename(full)
-            if not fname.lower().endswith(".csv"):
-                continue
-            if _classify(rel) == "qc":
-                continue
-            if rel.replace("\\", "/").startswith("figure_data/"):
-                # Python lane: figure inputs (a volcano's copy of the feature
-                # table) are never the run's payload.
-                continue
-            try:
-                header, rows = _read_csv_rows(full)
-            except Exception as exc:                           # noqa: BLE001
-                log.warning("csv parse failed for %s: %s", rel, exc)
-                continue
-            cols = set(header)
-            if _ET_REQUIRED.issubset(cols):
-                tier1.append((rel, header, rows))
-                continue
-            if _FT_REQUIRED.issubset(cols):
-                tier_ft.append((rel, header, rows))
-                continue
-            has_ci = any(lo in cols and hi in cols for lo, hi in _ET_FALLBACK_CI)
-            if ("estimate" in cols and has_ci and "p_value" in cols
-                    and 0 < len(rows) <= _ET_FALLBACK_MAX_ROWS):
-                tier2.append((rel, header, rows))
-    if tier1:
-        chosen, kind = tier1, "shared-schema"
-    elif tier_ft:
-        chosen, kind = tier_ft, "feature-table"
-    else:
-        chosen, kind = tier2, "module-local"
-    if not chosen:
-        return [], [], "none"
-    chosen.sort(key=lambda item: (item[0].count("/"), item[0]))
-    out_rows, sources, budget = [], [], _ET_MAX_ROWS
-    for rel, header, rows in chosen:
-        if budget <= 0:
-            break
-        sources.append(rel)
-        if kind == "feature-table":
-            # Rows are carried in the engine's own file order (the shell never
-            # re-sorts or filters by significance).
-            keep = [c for c in _FT_PREFERRED if c in header]
-            labels = []
-            text_cols = set(_FT_TEXT)
-        else:
-            keep = [c for c in _ET_PREFERRED if c in header]
-            # A module-local table has none of the schema's identity columns, so a
-            # row would come back as five anonymous numbers. Carry its own leading
-            # non-numeric columns instead (for rcs-analysis's point contrasts that
-            # is `comparison` and `label`).
-            labels = [c for c in header
-                      if c not in keep and c.lower() not in _ET_NUMERIC][:_ET_LABELLIKE]
-            keep = labels + keep
-            text_cols = set(labels) | {"analysis_id", "term", "level", "stratum",
-                                       "effect_type"}
-        for row in rows[:budget]:
-            slim = {}
-            for col in keep:
-                val = (row.get(col) or "").strip()
-                if val in ("", "NA", "NaN"):
-                    continue
-                slim[col] = val[:70] if col in text_cols else _short_num(val)
-            if slim:
-                if len(chosen) > 1:
-                    slim["_src"] = rel
-                out_rows.append(slim)
-        budget = _ET_MAX_ROWS - len(out_rows)
-    return out_rows, sources, kind
-
-
-def _as_list(value: Any) -> List[Any]:
-    if value is None:
-        return []
-    return value if isinstance(value, list) else [value]
-
-
-def _validate_effect_tables(outdir: str, engine: str) -> Dict[str, Any]:
+def _validate_effect_tables(outdir: str, engine: str, budget: Optional[runner.Budget] = None) -> Dict[str, Any]:
     """Call the canonical R validator for every full-schema persisted table."""
     candidates = publication.find_effect_table_candidates(outdir)
     payload: Dict[str, Any] = {
@@ -794,9 +503,11 @@ def _validate_effect_tables(outdir: str, engine: str) -> Dict[str, Any]:
         return payload
     paths = [os.path.join(outdir, *rel.split("/")) for rel in candidates["canonical"]]
     try:
+        if budget is not None and budget.exhausted():
+            raise RuntimeError("post-run time budget exhausted before validation")
         cmd = _build_cmd(EFFECT_VALIDATOR, paths, engine)
         rc, stdout, stderr, _dur, timed_out = _exec(
-            cmd, cwd=outdir, timeout=HELP_TIMEOUT_S, engine=engine
+            cmd, cwd=outdir, timeout=budget.cap(HELP_TIMEOUT_S) if budget else HELP_TIMEOUT_S, engine=engine
         )
         if rc != 0 or timed_out:
             raise RuntimeError(
@@ -829,367 +540,6 @@ def _validate_effect_tables(outdir: str, engine: str) -> Dict[str, Any]:
     return payload
 
 
-def _degenerate_estimates(rows: List[Dict[str, Any]]) -> List[Dict[str, str]]:
-    """Wrapper-level scan for estimates that cannot be real (blind-sim
-    "Two wrapper-level guards worth adding"): a zero-width confidence interval,
-    or a point estimate sitting outside its own interval. Catches the
-    non-converged joint-frailty style result that no QC rule fires on."""
-    flagged = []
-    for row in rows:
-        low = row.get("ci_low", row.get("lower"))
-        high = row.get("ci_high", row.get("upper"))
-        est = row.get("estimate")
-        try:
-            low_f, high_f = float(low), float(high)
-        except (TypeError, ValueError):
-            continue
-        label = "%s / %s" % (row.get("analysis_id", "?"), row.get("term", "?"))
-        if low_f == high_f:
-            flagged.append({"row": label, "issue": "zero-width CI (%s)" % low})
-            continue
-        try:
-            est_f = float(est)
-        except (TypeError, ValueError):
-            continue
-        if not (min(low_f, high_f) <= est_f <= max(low_f, high_f)):
-            flagged.append({
-                "row": label,
-                "issue": "estimate %s lies outside its CI (%s to %s)" % (est, low, high),
-            })
-    return flagged[:10]
-
-
-def _float_or_none(text: Any) -> Optional[float]:
-    """Parse an R-written CSV cell; NA/empty -> None, Inf/NaN kept as floats."""
-    raw = ("" if text is None else str(text)).strip()
-    if raw in ("", "NA"):
-        return None
-    try:
-        return float(raw)
-    except ValueError:
-        return None
-
-
-def _is_nonfinite(value: Optional[float]) -> bool:
-    return value is not None and (value != value or value in (float("inf"), float("-inf")))
-
-
-def _degenerate_features(outdir: str, sources: List[str]) -> List[Dict[str, str]]:
-    """omicstat fork (IMPLEMENTATION_SPEC section 3 step 7 (2)): mechanical
-    omics degeneracy criteria over the FULL feature table(s), not the 20-row
-    manifest slice: padj NA for every feature, every non-NA padj below 0.05,
-    or a non-finite (Inf/-Inf/NaN) log2fc.  Checked per (file, contrast)."""
-    flagged: List[Dict[str, str]] = []
-    for rel in sources:
-        try:
-            full = publication.safe_join_under(outdir, rel, require_exists=True)
-            header, rows = _read_csv_rows(full)
-        except Exception as exc:                               # noqa: BLE001
-            log.warning("feature-table re-read failed for %s: %s", rel, exc)
-            continue
-        if not _FT_REQUIRED.issubset(set(header)):
-            continue
-        groups: Dict[str, List[Dict[str, Any]]] = {}
-        for row in rows:
-            groups.setdefault((row.get("contrast") or "").strip(), []).append(row)
-        for contrast, members in groups.items():
-            label = "%s / contrast %s" % (rel, contrast or "?")
-            padj = [_float_or_none(r.get("padj")) for r in members]
-            finite_padj = [p for p in padj if p is not None and p == p]
-            if members and not finite_padj:
-                flagged.append({"row": label,
-                                "issue": "padj is NA for all %d features" % len(members)})
-            elif finite_padj and all(p < _FT_SIG_ALPHA for p in finite_padj):
-                flagged.append({"row": label,
-                                "issue": "all %d features with non-NA padj have padj < %s"
-                                         % (len(finite_padj), _FT_SIG_ALPHA)})
-            nonfinite = [r.get("feature_id", "?") for r in members
-                         if _is_nonfinite(_float_or_none(r.get("log2fc")))]
-            if nonfinite:
-                flagged.append({"row": label,
-                                "issue": "log2fc is non-finite (Inf/-Inf/NaN) for %d feature(s), e.g. %s"
-                                         % (len(nonfinite), ", ".join(nonfinite[:3]))})
-    return flagged[:10]
-
-
-def _upstream_runs(outdir: str) -> List[str]:
-    """omicstat fork (ENGINEERING_PLAN section 1.3): the upstream run_id chain a
-    --from-run module records in objects/handoff.json.  Accepted shape:
-    {"upstream_runs": ["<run_id>", ...]} or [{"run_id": "<run_id>"}, ...].
-    Absent or unreadable -> []."""
-    try:
-        path = publication.safe_join_under(outdir, "objects/handoff.json")
-    except Exception as exc:                                   # noqa: BLE001
-        log.warning("handoff.json path refused: %s", exc)
-        return []
-    if not os.path.isfile(path):
-        return []
-    try:
-        with io.open(path, encoding="utf-8") as fh:
-            data = json.load(fh)
-    except Exception as exc:                                   # noqa: BLE001
-        log.warning("handoff.json unreadable: %s", exc)
-        return []
-    items = data.get("upstream_runs") if isinstance(data, dict) else None
-    out: List[str] = []
-    for item in items if isinstance(items, list) else []:
-        run = item.get("run_id") if isinstance(item, dict) else item
-        if isinstance(run, str) and run.strip() and run.strip()[:128] not in out:
-            out.append(run.strip()[:128])
-    return out
-
-
-# --- engine warnings ------------------------------------------------------
-# The blind-user simulation's single highest-value recommendation: a
-# non-converged engine's ONLY trace was a transient console line that no QC
-# rule and no file recorded. Surface those lines next to the QC block.
-_OS_CODE = re.compile(r"OS_[A-Z][A-Z0-9_]+")
-_WARN_HINT = re.compile(
-    r"converg|did not converge|NaN produced|Warning|numerically 0 or 1|"
-    r"algorithm did not|singular|rank-deficient",
-    re.IGNORECASE,
-)
-_BARE_WARN_HEADER = re.compile(r"^(In addition: )?Warning messages?:\s*$")
-
-
-def _engine_warnings(stdout: str, stderr: str) -> List[str]:
-    found: List[str] = []
-    seen = set()
-
-    def add(line: str) -> None:
-        norm = re.sub(r"\s+", " ", line).strip()
-        if not norm or norm in seen:
-            return
-        seen.add(norm)
-        found.append(norm[:220])
-
-    for stream in (stderr, stdout):
-        lines = stream.split("\n")
-        for idx, line in enumerate(lines):
-            if not (_OS_CODE.search(line) or _WARN_HINT.search(line)):
-                continue
-            # "Warning message:" on its own says nothing; R puts the actual
-            # warning on the following line(s).
-            if _BARE_WARN_HEADER.match(line.strip()):
-                taken = 0
-                for nxt in lines[idx + 1:]:
-                    if not nxt.strip():
-                        break
-                    add(nxt.strip())
-                    taken += 1
-                    if taken >= 3:
-                        break
-                continue
-            add(line.strip())
-    return found[:25]
-
-
-def _structured_warnings(warnings: List[str]) -> List[Dict[str, str]]:
-    """Machine-readable companion to the legacy console-warning strings."""
-    structured = []
-    for message in warnings:
-        match = re.search(r"\b(OS_[A-Z0-9_]+)\b", message)
-        structured.append({
-            "code": match.group(1) if match else "OS_ENGINE_WARNING",
-            "message": str(message),
-        })
-    return structured
-
-
-def _scan_results(outdir: str) -> Dict[str, Any]:
-    candidates: List[str] = []
-    files, errors = publication.safe_walk_under(outdir)
-    for error in errors:
-        log.warning("results scan safety evidence: %s", error)
-    for rel, full in files:
-            fname = os.path.basename(full)
-            if not fname.lower().endswith(".json"):
-                continue
-            if rel.lower().endswith("_results.json") or rel.lower().startswith("results/"):
-                candidates.append(full)
-    if not candidates:
-        return {}
-    candidates.sort(key=lambda p: (p.count(os.sep), p))
-    try:
-        with io.open(candidates[0], encoding="utf-8") as fh:
-            data = json.load(fh)
-    except Exception as exc:                                   # noqa: BLE001
-        log.warning("results parse failed: %s", exc)
-        return {}
-    if not isinstance(data, dict):
-        return {}
-    out: Dict[str, Any] = {}
-    for key, value in list(data.items())[:30]:
-        if isinstance(value, str):
-            out[key] = value[:160]
-        elif isinstance(value, (int, float, bool)) or value is None:
-            out[key] = value
-        elif isinstance(value, list) and len(value) <= 6 and all(
-            isinstance(v, (int, float, bool, str)) or v is None for v in value
-        ):
-            out[key] = value
-        elif isinstance(value, list):
-            out[key] = "<array[%d]>" % len(value)
-        elif isinstance(value, dict):
-            out[key] = "<object: %d keys>" % len(value)
-    return out
-
-
-def _tail(text: str, lines: int) -> str:
-    parts = text.rstrip("\n").split("\n") if text.strip() else []
-    return "\n".join(parts[-lines:])
-
-
-def _dumps(obj: Any) -> str:
-    return json.dumps(
-        publication.json_safe(obj), ensure_ascii=True, indent=1, default=str,
-        allow_nan=False,
-    )
-
-
-def _fit_budget(manifest: Dict[str, Any]) -> str:
-    """Shrink structurally and always return one complete JSON document."""
-    serialization_warnings: List[Dict[str, str]] = []
-    manifest = copy.deepcopy(publication.json_safe(manifest, serialization_warnings))
-    if serialization_warnings:
-        existing = manifest.setdefault("serialization_warnings", [])
-        existing.extend(serialization_warnings)
-    text = _dumps(manifest)
-    if len(text) <= MANIFEST_BUDGET:
-        return text
-    notes: List[str] = manifest.setdefault("notes", [])
-
-    def shrink(label, fn):
-        nonlocal text
-        if len(text) <= MANIFEST_BUDGET:
-            return
-        fn()
-        notes.append(label)
-        text = _dumps(manifest)
-
-    shrink("stderr_tail trimmed to 10 lines",
-           lambda: manifest.__setitem__("stderr_tail",
-                                        _tail(manifest.get("stderr_tail", ""), 10)))
-    shrink("stdout_tail trimmed to 5 lines",
-           lambda: manifest.__setitem__("stdout_tail",
-                                        _tail(manifest.get("stdout_tail", ""), 5)))
-
-    # New publication metadata must not evict legacy result/QC fields from the
-    # compact response. The complete request, hashes and versions remain in
-    # the on-disk PublicationManifest.
-    def cut_heavy_publication_details():
-        validation = manifest.get("effect_table_validation") or {}
-        manifest["effect_table_validation"] = {
-            "ok": validation.get("ok"),
-            "canonical": validation.get("canonical", []),
-            "invalid_named": validation.get("invalid_named", []),
-            "errors": validation.get("errors", []),
-        }
-        manifest.pop("outputs", None)
-        manifest.pop("inputs", None)
-        manifest.pop("request", None)
-        manifest.pop("software_versions", None)
-        manifest.pop("qc", None)
-        manifest.pop("engine_outputs", None)
-        # These are v1 publication inventory/provenance additions. They are
-        # deliberately removable before the legacy artifact/effect payload so
-        # a large RCS run still has a useful MCP envelope under 8 KiB.
-        # Keep the legacy shape internally consistent when the complete
-        # inventory is omitted from a compact response.
-        manifest["all_artifacts"] = {}
-        manifest["all_artifact_count"] = 0
-        manifest["total_artifact_count"] = 0
-        manifest["publication_artifact_count"] = 0
-        manifest["inventory_truncated"] = True
-        for key in (
-            "publication_review", "artifact_index",
-            "results_outline", "value_map", "rules_version", "runtime",
-            "validator", "finalizer", "rule_catalog_hashes",
-            "literature_provenance", "structured_warnings", "serialization_warnings",
-            "reviewer_decisions", "integrity_exclusions",
-        ):
-            manifest.pop(key, None)
-    shrink("publication detail omitted from compact response; read publication_manifest",
-           cut_heavy_publication_details)
-
-    # After new publication-only detail is removed, the legacy shrink order is
-    # unchanged; effect_table / engine_warnings / degenerate_estimates trim last.
-    def cut_results():
-        summary = manifest.get("results_summary") or {}
-        manifest["results_summary"] = dict(list(summary.items())[:10])
-    shrink("results_summary trimmed to 10 keys", cut_results)
-
-    def drop_results():
-        manifest["results_summary"] = {}
-    shrink("results_summary dropped", drop_results)
-
-    def cut_qc():
-        qc = manifest.get("qc_triggered") or []
-        manifest["qc_triggered"] = [
-            {"id": h["id"], "severity": h["severity"], "blocking": bool(h.get("blocking")),
-             "message": h["message"][:80]}
-            for h in qc[:8]
-        ]
-        if len(qc) > 8:
-            manifest["qc_triggered_omitted"] = len(qc) - 8
-    shrink("qc_triggered trimmed to 8 rows / short messages", cut_qc)
-
-    def cut_artifacts():
-        arts = manifest.get("artifacts") or {}
-        for group in list(arts):
-            if len(arts[group]) > 8:
-                extra = len(arts[group]) - 8
-                arts[group] = arts[group][:8] + [
-                    {"name": "... %d more" % extra, "bytes": 0}
-                ]
-    shrink("artifacts listing truncated per group", cut_artifacts)
-
-    def cut_effect():
-        rows = manifest.get("effect_table") or []
-        manifest["effect_table"] = rows[:8]
-    shrink("effect_table trimmed to 8 rows", cut_effect)
-
-    def cut_warnings():
-        manifest["engine_warnings"] = (manifest.get("engine_warnings") or [])[:6]
-    shrink("engine_warnings trimmed to 6", cut_warnings)
-
-    if len(text) <= MANIFEST_BUDGET:
-        return text
-
-    # The full manifest is already on disk. This bounded envelope uses only
-    # fixed-size identifiers and short paths, so it cannot need raw slicing.
-    compact = {
-        "schema_version": manifest.get("schema_version", "omicstat.publication-manifest.v1"),
-        "run_id": str(manifest.get("run_id", ""))[:64],
-        "status": manifest.get("status", "review_required"),
-        "module": str(manifest.get("module", ""))[:160],
-        "engine": manifest.get("engine"),
-        "exit_code": manifest.get("exit_code"),
-        "outdir": str(manifest.get("outdir", ""))[:2048],
-        "upstream_runs": manifest.get("upstream_runs", []),
-        # A compact envelope still says whether the run is usable: blocking QC
-        # rows and degenerate estimates are counted, never silently dropped.
-        "qc_triggered_count": len(manifest.get("qc_triggered") or []),
-        "qc_blocking_count": sum(1 for h in (manifest.get("qc_triggered") or []) if h.get("blocking")),
-        "degenerate_estimate_count": len(manifest.get("degenerate_estimates") or []),
-        "engine_warning_count": len(manifest.get("engine_warnings") or []),
-        "publication_manifest": str(
-            manifest.get("publication_manifest", publication.MANIFEST_REL)
-        )[:512],
-        "notes": ["compact response used; read the on-disk publication manifest"],
-        "truncation": {"applied": True, "budget": MANIFEST_BUDGET},
-    }
-    text = _dumps(compact)
-    if len(text) <= MANIFEST_BUDGET:
-        return text
-    emergency = {
-        "run_id": str(manifest.get("run_id", ""))[:64],
-        "status": manifest.get("status", "review_required"),
-        "error": "response metadata exceeded the JSON budget; use run_id to read the manifest",
-    }
-    return _dumps(emergency)
-
-
 def _package_version(name: str) -> str:
     try:
         return importlib.metadata.version(name)
@@ -1197,98 +547,21 @@ def _package_version(name: str) -> str:
         return "unavailable"
 
 
-def _sha256_bytes(value: bytes) -> str:
-    return hashlib.sha256(value).hexdigest()
+
 
 
 def _dirty_worktree_identity(module: Optional[str]) -> Optional[Dict[str, Any]]:
-    """Create a replayable identity for a dirty code tree.
+    """Replayable identity of a dirty code tree.
 
-    The inventory is deliberately conservative: it covers the MCP entry and
-    finalizer, the selected module's entire R script directory, and all shared
-    R scripts (including ``effect_table.R`` behind the validator wrapper).
-    Git's binary diff covers tracked changes while the untracked-content digest
-    prevents a status-only identity from accepting a changed untracked script.
+    The same recomputation the publication commit boundary performs
+    (publication._recompute_dirty_identity), so the identity recorded at run
+    time and the one re-observed at commit time cannot diverge.
     """
     try:
-        def git_bytes(args: List[str]) -> bytes:
-            result = subprocess.run(
-                ["git"] + args, cwd=SUITE, stdin=subprocess.DEVNULL,
-                capture_output=True, timeout=30, check=False,
-            )
-            if result.returncode != 0:
-                raise RuntimeError("git identity command failed")
-            return result.stdout
-
-        status = git_bytes(["status", "--porcelain=v1", "--untracked-files=normal", "-z"])
-        diff = git_bytes(["diff", "--binary", "HEAD"])
-        untracked_raw = git_bytes(["ls-files", "--others", "--exclude-standard", "-z"])
-        untracked = []
-        for raw in untracked_raw.split(b"\0"):
-            if not raw:
-                continue
-            rel = raw.decode("utf-8", "surrogateescape").replace("\\", "/")
-            path = os.path.join(SUITE, *rel.split("/"))
-            if not os.path.isfile(path) or publication._is_link_or_reparse(path):
-                raise RuntimeError("untracked identity path is not a regular file")
-            untracked.append({"path": rel, "sha256": publication.sha256_file(path)})
-        untracked.sort(key=lambda item: item["path"])
-
-        paths = {
-            os.path.join(SUITE, "mcp", "server.py"),
-            os.path.join(SUITE, "mcp", "publication.py"),
-            EFFECT_VALIDATOR,
-            os.path.join(SKILLS_DIR, "_shared", "scripts", "effect_table.R"),
-        }
-        code_ext = (".r",)
-        extra_roots: List[str] = []
-        if module:
-            entry = _entry_path(module)
-            if _is_python_entry(entry):
-                # Python lane: the module's .py scripts and the shared Python layer
-                # (same closure as publication._expected_code_inventory).
-                code_ext = (".r", ".py")
-                extra_roots.append(os.path.join(SKILLS_DIR, "_shared", "py"))
-            module_scripts = os.path.dirname(entry)
-            for root, dirs, files in os.walk(module_scripts):
-                dirs[:] = [name for name in dirs
-                           if not publication._is_link_or_reparse(os.path.join(root, name))]
-                for name in files:
-                    if name.lower().endswith(code_ext):
-                        paths.add(os.path.join(root, name))
-        for extra in extra_roots:
-            for root, dirs, files in os.walk(extra):
-                dirs[:] = [name for name in dirs
-                           if not publication._is_link_or_reparse(os.path.join(root, name))]
-                for name in files:
-                    if name.lower().endswith(".py"):
-                        paths.add(os.path.join(root, name))
-        shared_scripts = os.path.join(SKILLS_DIR, "_shared", "scripts")
-        for root, dirs, files in os.walk(shared_scripts):
-            dirs[:] = [name for name in dirs
-                       if not publication._is_link_or_reparse(os.path.join(root, name))]
-            for name in files:
-                if name.lower().endswith(".r"):
-                    paths.add(os.path.join(root, name))
-        inventory = []
-        for path in sorted(paths):
-            if not os.path.isfile(path) or publication._is_link_or_reparse(path):
-                raise RuntimeError("executed-code identity path is not a regular file")
-            inventory.append({
-                "path": os.path.relpath(path, SUITE).replace("\\", "/"),
-                "sha256": publication.sha256_file(path),
-            })
-        inventory_json = json.dumps(inventory, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        untracked_json = json.dumps(untracked, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        digest_input = b"\0".join((status, diff, untracked_json, inventory_json))
-        return {
-            "status_sha256": _sha256_bytes(status),
-            "diff_sha256": _sha256_bytes(diff),
-            "untracked_sha256": _sha256_bytes(untracked_json),
-            "code_inventory_sha256": _sha256_bytes(inventory_json),
-            "worktree_sha256": _sha256_bytes(digest_input),
-            "code_inventory": inventory,
-        }
+        if not module:
+            return None
+        entry = os.path.relpath(_entry_path(module), SUITE).replace(os.sep, "/")
+        return publication._recompute_dirty_identity(entry)
     except Exception:                                           # noqa: BLE001
         return None
 
@@ -1317,7 +590,8 @@ def _docker_image_id(docker: List[str], image: str) -> Optional[str]:
     return None
 
 
-def _python_env_probe(engine: str, module: Optional[str] = None) -> Dict[str, Any]:
+def _python_env_probe(engine: str, module: Optional[str] = None,
+                      budget: Optional[runner.Budget] = None) -> Dict[str, Any]:
     """Provenance probe of the Python lane (ENGINEERING_PLAN 10.6 item 4):
     interpreter version, importlib.metadata package versions, image ID."""
     docker = ["wsl", "-e", "docker"] if IS_WINDOWS else ["docker"]
@@ -1335,9 +609,10 @@ def _python_env_probe(engine: str, module: Optional[str] = None) -> Dict[str, An
            docker + ["run", "--rm", "--network", "none"] + user_flags + [image, "python", "-c", _PY_PROBE])
     found: Dict[str, Any] = {}
     try:
-        result = subprocess.run(cmd, stdin=subprocess.DEVNULL, env=_engine_env(engine), capture_output=True,
-                                text=True, encoding="utf-8", errors="replace", timeout=120, check=False)
-        for line in result.stdout.splitlines():
+        if budget is not None and budget.exhausted():
+            raise RuntimeError("post-run time budget exhausted")
+        _rc, probe_out = runner.probe(cmd, budget.cap(120) if budget else 120, _engine_env(engine))
+        for line in probe_out.splitlines():
             if line.startswith("__OMICSTAT_PY__"):
                 found = json.loads(line[len("__OMICSTAT_PY__"):])
     except Exception:                                           # noqa: BLE001
@@ -1358,7 +633,8 @@ def _python_env_probe(engine: str, module: Optional[str] = None) -> Dict[str, An
     }
 
 
-def _software_versions(engine: str, module: Optional[str] = None) -> Dict[str, Any]:
+def _software_versions(engine: str, module: Optional[str] = None,
+                       budget: Optional[runner.Budget] = None) -> Dict[str, Any]:
     r_probe = (
         "cat('__OMICSTAT_R_VERSION__\\t', R.version.string, '\\n', sep=''); "
         "cat('__OMICSTAT_SESSION_BEGIN__\\n'); "
@@ -1379,12 +655,12 @@ def _software_versions(engine: str, module: Optional[str] = None) -> Dict[str, A
     r_session_lines: List[str] = []
     r_packages: Dict[str, str] = {}
     try:
-        result = subprocess.run(probe_cmd, stdin=subprocess.DEVNULL, env=_engine_env(engine),
-                                capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                timeout=60, check=False)
+        if budget is not None and budget.exhausted():
+            raise RuntimeError("post-run time budget exhausted")
+        probe_rc, probe_out = runner.probe(probe_cmd, budget.cap(60) if budget else 60, _engine_env(engine))
         in_session = False
-        if result.returncode == 0:
-            for line in result.stdout.splitlines():
+        if probe_rc == 0:
+            for line in probe_out.splitlines():
                 if line.startswith("__OMICSTAT_R_VERSION__\t"):
                     r_version = line.split("\t", 1)[1].strip() or "unknown"
                 elif line == "__OMICSTAT_SESSION_BEGIN__":
@@ -1405,7 +681,7 @@ def _software_versions(engine: str, module: Optional[str] = None) -> Dict[str, A
     python_engine = None
     try:
         if module and _is_python_entry(_entry_path(module)):
-            python_engine = _python_env_probe(engine, module)
+            python_engine = _python_env_probe(engine, module, budget)
             python_engine["render_image"] = image if engine == "container" else None
             python_engine["render_image_id"] = image_id
     except (OSError, RuntimeError, ValueError):
@@ -1594,6 +870,7 @@ def omicstat_create_study_contract(design: str, biological_unit: str, population
 
     No design choice, biological unit, comparison or missing-data policy is inferred.
     """
+    _LIFE.touch()
     contract = study_contract_builder.build_contract(
         design=design, biological_unit=biological_unit, population=population,
         comparison=comparison, outcomes=outcomes, covariates=covariates,
@@ -1619,6 +896,7 @@ def omicstat_list_modules() -> str:
     routing knowledge itself lives in the omicstat://router resource; this tool
     only enumerates what is installed.
     """
+    _LIFE.touch()
     rows = []
     for module, script in _modules().items():
         rows.append({
@@ -1637,6 +915,7 @@ def omicstat_describe(module: str) -> str:
     Read this before calling omicstat_run with flags you have not used before --
     omicstat_run rejects any flag that does not appear in this `--help` text.
     """
+    _LIFE.touch()
     skill_path = _skill_path(module)
     try:
         with io.open(skill_path, encoding="utf-8") as fh:
@@ -1742,9 +1021,12 @@ def omicstat_run(module: str, args: Dict[str, Any], engine: str = "container",
     # Host-only allocation receipt, outside the engine/container environment.
     state_path = os.environ.get("OMICSTAT_RUN_STATE_PATH")
     if state_path:
-        with io.open(state_path + ".tmp", "w", encoding="utf-8") as receipt:
+        # The run_id in the temporary name keeps concurrent runs from renaming
+        # each other's half-written receipt.
+        temporary = "%s.%s.tmp" % (state_path, run_id)
+        with io.open(temporary, "w", encoding="utf-8") as receipt:
             json.dump({"run_id": run_id, "outdir": outdir}, receipt)
-        os.replace(state_path + ".tmp", state_path)
+        os.replace(temporary, state_path)
 
     contract_binding = None
     if normalized_contract is not None:
@@ -1759,7 +1041,8 @@ def omicstat_run(module: str, args: Dict[str, Any], engine: str = "container",
         with open(contract_path, "xb") as f: f.write(raw)
         args["study-contract"] = contract_path
         contract_binding = {"path": contract_path, "sha256": hashlib.sha256(raw).hexdigest()}
-    argv = _to_argv(module, args, cwd=outdir)
+    # Relative paths resolve against the workspace, exactly as validated above.
+    argv = _to_argv(module, args, cwd=WORKSPACE)
     argv.extend(["--outdir", outdir])
 
     cmd = _build_cmd(entry, argv, engine)
@@ -1775,6 +1058,7 @@ def omicstat_run(module: str, args: Dict[str, Any], engine: str = "container",
         key = "OMICSTAT_PY_IMAGE" if _is_python_entry(entry) else "OMICSTAT_IMAGE"
         if not os.environ.get(key):
             engine_env[key] = lane_image
+    budget = runner.Budget(RUN_TIMEOUT_S + POST_RUN_BUDGET_S)
     rc, out, err, dur, timed_out = _exec(cmd, cwd=outdir, timeout=RUN_TIMEOUT_S, engine=engine, extra_env=engine_env)
     render = _python_render_step(entry, outdir, engine, rc, timed_out, dur, run_env)
     if render is not None:
@@ -1790,7 +1074,7 @@ def omicstat_run(module: str, args: Dict[str, Any], engine: str = "container",
 
     grouped, total = _scan_artifacts(outdir)
     et_rows, et_sources, et_kind = _scan_effect_tables(outdir)
-    effect_validation = _validate_effect_tables(outdir, engine)
+    effect_validation = _validate_effect_tables(outdir, engine, budget)
     degenerate = _degenerate_estimates(et_rows)
     if et_kind == "feature-table":
         degenerate = (degenerate + _degenerate_features(outdir, et_sources))[:10]
@@ -1850,7 +1134,7 @@ def omicstat_run(module: str, args: Dict[str, Any], engine: str = "container",
         manifest,
         study_contract=normalized_contract,
         effect_validation=effect_validation,
-        software_versions=_software_versions(engine, module),
+        software_versions=_software_versions(engine, module, budget),
         input_base=outdir,
         allowed_input_roots=ALLOWED_ROOTS,
         write_manifest=False,
@@ -1872,6 +1156,7 @@ def omicstat_validate_publication(run_id: Optional[str] = None,
     The tool updates the five standard publication/provenance artifacts and
     returns the same compact JSON manifest envelope as omicstat_run.
     """
+    _LIFE.touch()
     if bool(run_id) == bool(outdir):
         raise ValueError("provide exactly one of run_id or outdir")
     if run_id:
@@ -1943,7 +1228,8 @@ def omicstat_validate_publication(run_id: Optional[str] = None,
         }
 
     validation_engine = engine if engine in {"native", "container"} else "native"
-    effect_validation = _validate_effect_tables(target, validation_engine)
+    budget = runner.Budget(POST_RUN_BUDGET_S)
+    effect_validation = _validate_effect_tables(target, validation_engine, budget)
     et_rows, et_sources, et_kind = _scan_effect_tables(target)
     manifest["effect_table"] = et_rows
     manifest["effect_table_sources"] = et_sources
@@ -1977,7 +1263,7 @@ def omicstat_validate_publication(run_id: Optional[str] = None,
         manifest,
         study_contract=study_contract,
         effect_validation=effect_validation,
-        software_versions=_software_versions(validation_engine, module),
+        software_versions=_software_versions(validation_engine, module, budget),
         input_base=target,
         allowed_input_roots=ALLOWED_ROOTS,
         write_manifest=False,
@@ -1999,6 +1285,7 @@ def omicstat_read(path: str) -> str:
     other binaries return only their path and size -- image bytes are never
     returned. The path must resolve under the allowed roots.
     """
+    _LIFE.touch()
     if not _under_allowed_root(path) or _has_link_or_reparse(path):
         return _dumps({
             "error": "path refused",
@@ -2015,57 +1302,62 @@ def omicstat_read(path: str) -> str:
             "path": full, "bytes": size, "kind": "binary",
             "note": "content not returned; open the file directly to view it",
         })
+    # Read at most READ_LIMIT + 1 characters: a multi-GB table is never loaded.
     with io.open(full, encoding="utf-8", errors="replace") as fh:
-        text = fh.read()
-    if len(text) > READ_LIMIT:
-        if ext == ".json":
-            try:
-                data = json.loads(text)
-                if isinstance(data, dict):
-                    shape = {
-                        "type": "object", "count": len(data),
-                        "keys": [str(key)[:160] for key in list(data)[:100]],
-                    }
-                elif isinstance(data, list):
-                    shape = {"type": "array", "count": len(data)}
-                else:
-                    shape = {"type": type(data).__name__}
-                return _dumps({
-                    "path": full,
-                    "bytes": size,
-                    "truncated": True,
-                    "character_count": len(text),
-                    "summary": shape,
-                    "note": "oversized JSON was summarized; read the file directly for full content",
-                })
-            except json.JSONDecodeError as exc:
-                return _dumps({
-                    "path": full,
-                    "bytes": size,
-                    "truncated": True,
-                    "error": "oversized artifact is not valid JSON: %s" % exc,
-                })
-        text = (text[:READ_LIMIT]
-                + "\n\n[TRUNCATED at %d of %d characters]" % (READ_LIMIT, len(text)))
-    return text
+        text = fh.read(READ_LIMIT + 1)
+    if len(text) <= READ_LIMIT:
+        return text
+    if ext == ".json":
+        if size > JSON_SUMMARY_MAX_BYTES:
+            return _dumps({"path": full, "bytes": size, "truncated": True,
+                           "summary": {"type": "unknown"},
+                           "note": "JSON larger than %d bytes is not parsed; read the file directly"
+                                   % JSON_SUMMARY_MAX_BYTES})
+        try:
+            with io.open(full, encoding="utf-8", errors="replace") as fh:
+                data = json.load(fh)
+        except json.JSONDecodeError as exc:
+            return _dumps({"path": full, "bytes": size, "truncated": True,
+                           "error": "oversized artifact is not valid JSON: %s" % exc})
+        if isinstance(data, dict):
+            shape = {"type": "object", "count": len(data),
+                     "keys": [str(key)[:160] for key in list(data)[:100]]}
+        elif isinstance(data, list):
+            shape = {"type": "array", "count": len(data)}
+        else:
+            shape = {"type": type(data).__name__}
+        return _dumps({"path": full, "bytes": size, "truncated": True, "summary": shape,
+                       "note": "oversized JSON was summarized; read the file directly for full content"})
+    return (text[:READ_LIMIT]
+            + "\n\n[TRUNCATED at %d characters of a %d-byte file]" % (READ_LIMIT, size))
 
 
 @mcp.tool(name="omicstat_run", description=omicstat_run.__doc__)
 async def _run_with_progress(module: str, args: Dict[str, Any], ctx: Context,
                              engine: str = "container",
                              study_contract: Optional[Dict[str, Any]] = None) -> str:
-    # Keep the protocol loop responsive and emit progress during long blocking engines.
-    task = asyncio.create_task(asyncio.to_thread(omicstat_run, module, args, engine, study_contract))
-    started = time.monotonic()
+    # Keep the protocol loop responsive and emit progress during long blocking
+    # engines.  The worker thread inherits the CANCEL event through the task
+    # context; a cancelled request stops the engine (container BY ID, process
+    # group BY PID) instead of leaving it to mutate the output directory.
+    cancel = threading.Event()
+    token = runner.CANCEL.set(cancel)
     try:
-        while not task.done():
-            done, _ = await asyncio.wait({task}, timeout=PROGRESS_INTERVAL_S)
-            if not done:
-                await ctx.report_progress(time.monotonic() - started, message="omicstat run is active")
-        return await task
+        task = asyncio.create_task(asyncio.to_thread(omicstat_run, module, args, engine, study_contract))
     finally:
-        if not task.done():
-            task.cancel()
+        runner.CANCEL.reset(token)
+    started = time.monotonic()
+    with _LIFE.request():
+        try:
+            while not task.done():
+                done, _ = await asyncio.wait({task}, timeout=PROGRESS_INTERVAL_S)
+                if not done:
+                    await ctx.report_progress(time.monotonic() - started, message="omicstat run is active")
+            return await task
+        finally:
+            if not task.done():
+                cancel.set()
+                task.cancel()
 
 
 # --------------------------------------------------------------------------
@@ -2077,6 +1369,7 @@ async def _run_with_progress(module: str, args: Dict[str, Any], ctx: Context,
                           "which kind of bioinformatics analysis question.",
               mime_type="text/markdown")
 def resource_router() -> str:
+    _LIFE.touch()
     with io.open(ROUTER_SKILL, encoding="utf-8") as fh:
         return fh.read()
 
@@ -2085,6 +1378,7 @@ def resource_router() -> str:
               description="Full SKILL.md for one omicstat module.",
               mime_type="text/markdown")
 def resource_skill(module: str) -> str:
+    _LIFE.touch()
     with io.open(_skill_path(module), encoding="utf-8") as fh:
         return fh.read()
 
@@ -2094,9 +1388,16 @@ def resource_skill(module: str) -> str:
                           "authoritative flag contract for omicstat_run.",
               mime_type="text/plain")
 def resource_help(module: str) -> str:
+    _LIFE.touch()
     return _help_text(module)
 
 
 if __name__ == "__main__":
-    log.info("omicstat MCP shell starting (stdio); suite=%s", SUITE)
-    mcp.run()
+    log.info("omicstat MCP shell starting (stdio); suite=%s idle_timeout=%ss",
+             SUITE, _LIFE.idle_timeout or "off")
+    _LIFE.start()
+    try:
+        mcp.run()
+    finally:
+        # stdin EOF (or any exit from the protocol loop): stop engines, exit now.
+        _LIFE.shutdown("stdio protocol loop ended")

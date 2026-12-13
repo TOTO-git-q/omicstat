@@ -15,6 +15,9 @@ observed literature values are context, never automatic defaults.
 | `--outdir` | required | yes | none |
 | `--spec` | none | no | none |
 | `--input-scale` | required | yes | input |
+| `--method` | gsva | no | method |
+| `--ssgsea-alpha` | 0.25 | no | none |
+| `--ssgsea-normalize` | true | no | none |
 | `--kcdf` | auto | no | kcdf |
 | `--collection` | msigdb_collections | no | gene_set_db |
 | `--gene-sets` | none | no | gene_set_db |

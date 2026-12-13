@@ -6,6 +6,7 @@
   "entry": "scripts/run_cellchat_communication.R",
   "version": "1.0.0",
   "qc_prefix": "CC",
+  "primary_package": "CellChat",
   "engine_packages": [
     "CellChat"
   ],

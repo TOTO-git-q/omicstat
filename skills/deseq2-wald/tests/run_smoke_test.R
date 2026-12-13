@@ -274,6 +274,70 @@ if (file.exists(file.path(a2, "draft", "methods_results.md"))) {
         "S4-F2 heatmap caption states the transformation")
 }
 
+
+# ---- H: sv_covariates handoff (sva-batch svaseq -> deseq2-wald --sv-from-run) ----
+set.seed(21)
+hg <- 1200L; hn <- 24L
+hlat <- rep(c(-1, 1), length.out = hn)[sample(hn)]
+hcond <- rep(c("ctrl", "trt"), each = hn / 2)
+hmu <- exp(5 + outer(rnorm(hg, 0, 0.6), rep(1, hn)) + outer(c(rep(1.2, 300), rep(0, hg - 300)) * (rbinom(hg, 1, 0.5) * 2 - 1), hlat) * 1.2)
+hmu[1:60, hcond == "trt"] <- hmu[1:60, hcond == "trt"] * 3
+hcnt <- matrix(stats::rnbinom(hg * hn, mu = hmu, size = 12), hg, hn, dimnames = list(sprintf("G%04d", 1:hg), sprintf("H%02d", 1:hn)))
+write_mat(hcnt, file.path(tmp, "h_counts.csv"))
+utils::write.csv(data.frame(sample = colnames(hcnt), condition = hcond), file.path(tmp, "h_samples.csv"), row.names = FALSE)
+sva_entry <- file.path(suite, "skills", "sva-batch", "scripts", "run_sva_batch.R")
+hs <- file.path(tmp, "h_sva")
+osv <- suppressWarnings(system2(rscript, c(shQuote(sva_entry), "--input", shQuote(file.path(tmp, "h_counts.csv")), "--samples", shQuote(file.path(tmp, "h_samples.csv")),
+                                           "--method", "svaseq", "--study-var", "condition", "--outdir", shQuote(hs)), stdout = TRUE, stderr = TRUE))
+check((attr(osv, "status") %||% 0L) == 0L && file.exists(file.path(hs, "tables", "sv_table.csv")), paste("H1 sva-batch svaseq produces an sv_table", paste(utils::tail(osv, 1), collapse = "")))
+if (file.exists(file.path(hs, "tables", "sv_table.csv"))) {
+  hsv <- utils::read.csv(file.path(hs, "tables", "sv_table.csv"), check.names = FALSE)
+  hb <- c("--counts", shQuote(file.path(tmp, "h_counts.csv")), "--samples", shQuote(file.path(tmp, "h_samples.csv")), "--reference", "ctrl", "--target", "trt",
+          "--shrinkage", "none", "--min-samples", "6")
+  hw <- file.path(tmp, "h_wald")
+  r <- run(hb, "--sv-from-run", shQuote(hs), "--outdir", shQuote(hw))
+  check(r$status == 0, paste("H2 --sv-from-run run", paste(utils::tail(r$out, 1), collapse = "")))
+  if (r$status == 0) {
+    hj <- jsonlite::fromJSON(file.path(hw, "objects", "handoff.json"))
+    svn <- setdiff(names(hsv), "sample")
+    want_design <- paste("~", paste(c(svn, "condition"), collapse = " + "))
+    check(identical(hj$state$design, want_design) && identical(unlist(hj$state$sv_covariates), svn), paste("H2 design carries the SV columns:", want_design))
+    hdd <- data.frame(row.names = hsv$sample, hsv[, svn, drop = FALSE], condition = factor(hcond, levels = c("ctrl", "trt")))
+    dds <- DESeq2::DESeqDataSetFromMatrix(hcnt[rowSums(hcnt >= 10) >= 6, hsv$sample], hdd, stats::as.formula(want_design))
+    dds <- DESeq2::DESeq(dds, test = "Wald", fitType = "parametric", sfType = "ratio", betaPrior = FALSE, quiet = TRUE)
+    ref <- as.data.frame(DESeq2::results(dds, contrast = c("condition", "trt", "ctrl")))
+    got <- read_full(hw)
+    k <- match(rownames(ref), got$feature_id)
+    check(!anyNA(k) && isTRUE(all.equal(got$stat[k], ref$stat, tolerance = 1e-9)),
+          "H3 Wald statistics equal a direct DESeq2 fit of ~ SV + condition on the uncorrected counts")
+    pj <- jsonlite::fromJSON(file.path(hw, "provenance", "provenance.json"))
+    check(identical(pj$sv_source_run, basename(hs)) && "sv_table" %in% names(pj$inputs), "H4 provenance names the sva-batch run and the sv_table input")
+  }
+  r <- run(hb[-(match("--min-samples", hb) + 0:1)], "--sv-from-run", shQuote(hs), "--outdir", shQuote(file.path(tmp, "h_noms")))
+  check(r$status != 0 && any(grepl("OS_MISSING_PARAMETER", r$out)), "H5 surrogate variables make the pre-filter rule explicit (--min-samples)")
+  r <- run("--from-run", shQuote(hs), "--reference", "ctrl", "--target", "trt", "--outdir", shQuote(file.path(tmp, "h_corr2")))
+  check(r$status != 0 && any(grepl("OS_BATCH_CORRECTED_INPUT", r$out)), "H6 --from-run on the sva-batch run still raises OS_BATCH_CORRECTED_INPUT")
+  r <- run(hb, "--sv-from-run", shQuote(up), "--outdir", shQuote(file.path(tmp, "h_notsv")))
+  check(r$status != 0 && any(grepl("OS_HANDOFF_MISMATCH", r$out)), "H7 a run without an sv_table is refused")
+  r <- run(hb, "--condition", "batchcol", "--sv-from-run", shQuote(hs), "--outdir", shQuote(file.path(tmp, "h_study")))
+  check(r$status != 0, "H8 a --condition different from the sva-batch --study-var is refused")
+  utils::write.csv(data.frame(sample = colnames(hcnt), condition = hcond, site = rep(c("s1", "s2"), times = hn / 2)),
+                   file.path(tmp, "h_samples_site.csv"), row.names = FALSE)
+  hbs <- replace(hb, match(shQuote(file.path(tmp, "h_samples.csv")), hb), shQuote(file.path(tmp, "h_samples_site.csv")))
+  r <- run(hbs, "--covariates", "site", "--sv-from-run", shQuote(hs), "--outdir", shQuote(file.path(tmp, "h_cov_extra")))
+  check(r$status != 0 && any(grepl("OS_CONFLICTING_PARAMETERS: the surrogate variables were estimated protecting covariates", r$out, fixed = TRUE)),
+        "H9 a --covariates term the surrogate variables did not protect is refused")
+  hs2 <- file.path(tmp, "h_sva_site")
+  osv2 <- suppressWarnings(system2(rscript, c(shQuote(sva_entry), "--input", shQuote(file.path(tmp, "h_counts.csv")), "--samples", shQuote(file.path(tmp, "h_samples_site.csv")),
+                                              "--method", "svaseq", "--study-var", "condition", "--covariates", "site", "--outdir", shQuote(hs2)), stdout = TRUE, stderr = TRUE))
+  if ((attr(osv2, "status") %||% 0L) == 0L && file.exists(file.path(hs2, "tables", "sv_table.csv"))) {
+    r <- run(hbs, "--sv-from-run", shQuote(hs2), "--outdir", shQuote(file.path(tmp, "h_cov_missing")))
+    check(r$status != 0 && any(grepl("OS_CONFLICTING_PARAMETERS", r$out, fixed = TRUE)), "H10 leaving out a covariate the surrogate variables protected is refused")
+    r <- run(hbs, "--covariates", "site", "--sv-from-run", shQuote(hs2), "--outdir", shQuote(file.path(tmp, "h_cov_same")))
+    check(r$status == 0, paste("H11 the same --covariates in both runs is accepted", paste(utils::tail(r$out, 1), collapse = "")))
+  } else check(FALSE, paste("H10 sva-batch svaseq with --covariates site", paste(utils::tail(osv2, 1), collapse = "")))
+}
+
 # ---- G: golden baseline (lock 5) --------------------------------------------------
 golden <- c("tables/feature_table.csv", "tables/deseq2_results_full.csv", "results/deseq2_wald_results.json", "objects/ranked_list.csv",
             "figures/volcano.figure_spec.json", "figures/ma.figure_spec.json", "figures/top_heatmap.figure_spec.json")

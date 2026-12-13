@@ -1,32 +1,45 @@
 ---
 name: scanpy-purity
-description: "Flag neighbour purity and isolated islands for display curation of an AnnData UMAP. Triggers: purity cleaning, stray cells, display curation."
+description: Score neighbor label purity and flag isolated UMAP islands for display curation, listing cells for an explicit rerun.
+modality: [utility]
+lane: py
+empirical_hits: 0
 ---
+## When to Use / Do Not Use
+- Use: checking which cells sit among neighbors of another label before a figure is finalized.
+- Use: flagging small isolated UMAP islands with explicit DBSCAN settings.
+- Do not use: quality control of cells (use `scanpy-qc`).
+- Do not use: silent removal of cells; the module lists cells and never subsets the data.
 
-# scanpy-purity
+## Canonical Pipeline Position
+`(start)` --(clustered AnnData run)--> **scanpy-purity** --(AnnData and a retained-cell list)--> (none)
+Pipelines: none (utility module)
 
-## Inputs
-Use a verified scverse run with raw counts and existing UMAP. Provide --from-run.
+## Key Parameters & Empirical Defaults
+| Flag | Default | Empirical consensus | Guidance |
+|---|---|---|---|
+| `--label-col` | required | - | descriptive identity column |
+| `--graph-key` / `--use-rep` | none | - | supply one: an existing graph or an `obsm` representation |
+| `--n-neighbors` | none | - | required with `--use-rep` |
+| `--purity-threshold` | required | - | purity cut on the graph or representation |
+| `--embedding-neighbors` | required | - | UMAP neighbor count for display curation |
+| `--embedding-purity-threshold` | required | - | purity cut in UMAP space |
+| `--island-eps` / `--island-min-samples` | required | - | DBSCAN settings in UMAP units |
+| `--island-min-size` | required | - | minimum retained island size |
 
-## Choosing judgement options
-Before selecting thresholds, cell lists, marker panels, naming maps, neighbour counts, density parameters or display caps, call `reference_advise(module="scanpy-purity", ...)` and `reference_search`. If evidence is absent, show the worked example and obtain a user decision. No data-derived cutoffs are defaults.
+## Minimal Calling Example
+```json
+{"module": "scanpy-purity", "engine": "container", "args": {"label-col": "cluster", "graph-key": "neighbors", "purity-threshold": 0.5, "embedding-neighbors": 15, "embedding-purity-threshold": 0.5, "island-eps": 0.5, "island-min-samples": 5, "island-min-size": 10}}
+```
+Also pass the shared flags from-run, species, annotation, sample-col and counts-layer; they are not in this module's own flag declarations.
 
-`--label-style halo` (default `plain`) only changes how embedding labels are drawn: a white halo behind each name and deterministic label spacing with a thin leader when a label moves. It is a rendering choice, not a scientific judgement, and needs no reference consultation.
+## Guardrails & Refusals
+- `OS_MISSING_PARAMETER`: no run, neither graph nor representation, or representation purity without `--n-neighbors`.
+- `OS_MISSING_REDUCTION`: the chosen graph or representation is absent.
+- `OS_INVALID_PARAMETER`: a neighbor count is not below the cell count.
+- Trap: every cut here is a display rule fixed in advance; do not tune it on the figure.
 
-## Run
-`python scripts/run_scanpy_purity.py --help`
-
-## Outputs
-Native AnnData, descriptive CSV tables, figure request, QC, handoff, provenance and Methods draft. Run the shared R renderer for publication figures.
-
-## Scientific limits
-Names are descriptive. Unresolved clusters stay in the object. Cleaning, balanced cell lists and ingest are display/curation only. Never use curated cells for proportions, pseudobulk, markers or DE: the handoff and embedded state record `display_only: true`. A figure drawing cap only samples figure data, never analysis objects or downstream tables.
-
-## QC
-Read triggered rules and their denominator before interpretation; locked version mismatches block the draft.
-
-## Handoff
-Stay in the scverse front end. Input hashes and chain state are checked. Retained-cell lists require explicit --cell-list on a rerun.
-
-## References
-See references/options.md, parameters.md, method-basis.md, qc-rules.md, reporting-templates.md and troubleshooting.md.
+## Outputs & Figures
+- `tables/purity.csv`: purity and isolation flags per cell.
+- `tables/retained_cells.csv`: cells kept for an explicit rerun.
+- `objects/adata.h5ad` and `objects/handoff.json`: unchanged AnnData and its handoff record.

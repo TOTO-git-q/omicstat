@@ -1,29 +1,37 @@
 {
-  "schema": "omicstat.module_lock.v1",
-  "module": "muscat-pseudobulk",
-  "module_version": "1.0.0",
-  "files": {
+  "code_hashes": {
+    "skills/muscat-pseudobulk/scripts/calls_registry.json": "6bf0e0d12a3607e861b7dd2ced9495358b1d20713f6d3f4cb4beb4589e2216f1",
     "skills/muscat-pseudobulk/scripts/muscat_pseudobulk_audit.R": "2a53113013b764dbf99f571a873048da3e9f4978f0fad7ac9c76b27f202a7e58",
     "skills/muscat-pseudobulk/scripts/muscat_pseudobulk_core.R": "1f788dbdd8bbc413382df0f289f50b0704b4f8cbf27fad441b5b24799b46709a",
     "skills/muscat-pseudobulk/scripts/run_muscat_pseudobulk.R": "f6dc39faf0ffc4f3a98bb6595a23859d834df06ce98b976a6f3b5d10e5d13739",
-    "skills/muscat-pseudobulk/scripts/calls_registry.json": "6bf0e0d12a3607e861b7dd2ced9495358b1d20713f6d3f4cb4beb4589e2216f1",
+    "skills/muscat-pseudobulk/tests/golden_manifest.csv": "ca0fc060bde58a12d75ec6e36a3016825ae76e2cee983c31a87d99f6aca7348b"
+  },
+  "doc_hashes": {
+    "acceptance/exemplars/muscat-pseudobulk/PACK.md": "761e2ca6c252eeef8601c19e79808bec29f182da80dfe3555fd911da65a473e2",
     "skills/muscat-pseudobulk/SKILL.md": "b2573e53073834415c76da336041acf4fe4a7ffe6108e5d4ecfa7c83ac7cc380",
     "skills/muscat-pseudobulk/references/methods-template.md": "7611edbc1918e7b4e00ce39fabfbf4d0384ed03e9ea56eb10edabd13a9571d60",
     "skills/muscat-pseudobulk/references/options.md": "00766bb5c9c1ce5a59ddf9a52f720fbeee3a35b82795f5ec6a1ada5d08fb3c2a",
     "skills/muscat-pseudobulk/tests/fixtures/make_kang.R": "836167ffcbd4d252431c46bf5ae40aa1e6379c1168f1f5997b9f925474cded0c",
-    "skills/muscat-pseudobulk/tests/run_smoke_test.R": "e52a3675af4fa54c1af29834691a404cf2001ce75d700fbf118c27ad0f037337",
-    "skills/muscat-pseudobulk/tests/golden_manifest.csv": "ca0fc060bde58a12d75ec6e36a3016825ae76e2cee983c31a87d99f6aca7348b",
-    "acceptance/exemplars/muscat-pseudobulk/PACK.md": "761e2ca6c252eeef8601c19e79808bec29f182da80dfe3555fd911da65a473e2"
+    "skills/muscat-pseudobulk/tests/run_smoke_test.R": "e52a3675af4fa54c1af29834691a404cf2001ce75d700fbf118c27ad0f037337"
   },
+  "environment": {
+    "bioconductor": "3.23",
+    "env_version": "2026.10.4",
+    "image": "sha256:16b79c344a57901f34a4c81039da9233578a76da13c1f8f2e4d24a70ff0e421e",
+    "platform": "x86_64-pc-linux-gnu",
+    "r": "4.6.1",
+    "tier": "container"
+  },
+  "image_digest": "sha256:16b79c344a57901f34a4c81039da9233578a76da13c1f8f2e4d24a70ff0e421e",
+  "module": "muscat-pseudobulk",
+  "module_version": "1.0.0",
   "packages": {
     "muscat": "1.26.0"
   },
-  "environment": {
-    "tier": "container",
-    "r": "4.6.1",
-    "bioconductor": "3.23",
-    "platform": "x86_64-pc-linux-gnu",
-    "image": "sha256:16b79c344a57901f34a4c81039da9233578a76da13c1f8f2e4d24a70ff0e421e",
-    "env_version": "2026.10.4"
+  "schema": "omicstat.module_lock.v2",
+  "shared_runtime": {
+    "files": 67,
+    "fingerprint": "8d763d0600c0add71035c7fbb29ff506e2b0a000822891235f4abc79012d4568",
+    "lane": "R"
   }
 }

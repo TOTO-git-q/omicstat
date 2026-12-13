@@ -1,6 +1,24 @@
 CG_MODULE <- "clusterprofiler-gsea"
 CG_MODULE_VERSION <- "1.1.0"
 
+# Annotation species (--organism): org.Hs.eg.db for human, org.Mm.eg.db for mouse.
+cg_orgdb <- function(a) {
+  mouse <- identical(a$organism, "mouse")
+  pkg <- if (mouse) "org.Mm.eg.db" else "org.Hs.eg.db"
+  if (!requireNamespace(pkg, quietly = TRUE))
+    stop(sprintf("OS_REFDATA_MISSING: %s is not installed in this environment.", pkg), call. = FALSE)
+  list(pkg = pkg, db = getExportedValue(pkg, pkg), species = if (mouse) "Mus musculus" else "Homo sapiens")
+}
+
+# Registered GO reference; for mouse the OrgDb fields name org.Mm.eg.db.
+cg_registry_go <- function(suite, orgdb) {
+  ref <- os_enrich_registry_go(suite)
+  if (!identical(orgdb$pkg, "org.Hs.eg.db"))
+    ref <- c(ref[setdiff(names(ref), c("orgdb", "orgdb_version"))],
+             list(orgdb = orgdb$pkg, orgdb_version = as.character(utils::packageVersion(orgdb$pkg)), organism = orgdb$species))
+  ref
+}
+
 cg_read_ranked <- function(path) {
   d <- utils::read.csv(path, check.names = FALSE, stringsAsFactors = FALSE)
   if (!all(c("feature_id", "score") %in% names(d))) stop("OS_MISSING_COLUMN: ranked input needs feature_id and score.", call. = FALSE)
@@ -46,11 +64,11 @@ cg_input <- function(a, upstream = NULL) {
        inputs = list(ranked = o$path))
 }
 
-cg_compute <- function(x, a, coll = NULL) {
+cg_compute <- function(x, a, orgdb, coll = NULL) {
   if (identical(a$database, "custom")) return(cg_compute_custom(x, a, coll))
   if (a$database != "GO") stop(os_user_genesets_not_bundled(a$database, "--database custom"), call. = FALSE)
   ans <- clusterProfiler::gseGO(geneList = x$scores, ont = a$ontology,
-    OrgDb = org.Hs.eg.db::org.Hs.eg.db, keyType = a[["key-type"]],
+    OrgDb = orgdb$db, keyType = a[["key-type"]],
     exponent = 1, minGSSize = a[["min-size"]], maxGSSize = a[["max-size"]],
     pvalueCutoff = 1, pAdjustMethod = "BH", verbose = FALSE, nPerm = 1000,
     method = "multilevel", adaptive = FALSE, minPerm = 101, maxPerm = 1e5,

@@ -1,5 +1,6 @@
 {
   "module": "wgcna-network",
+  "module_version": "1.1.0",
   "package_versions": {
     "WGCNA": "1.74"
   },
@@ -678,6 +679,7 @@
     }
   ],
   "flag_defaults": {
-    "--trait-p-adjust": "BH"
+    "--trait-p-adjust": "BH",
+    "--network-type": "signed"
   }
 }

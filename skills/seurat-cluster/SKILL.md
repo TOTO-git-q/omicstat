@@ -1,58 +1,46 @@
 ---
 name: seurat-cluster
-description: >
-  Run seurat-cluster and produce audited single-cell tables, figures and a Methods/Results draft.
-  Use for Seurat cluster, 单细胞, 质控, 聚类, 整合, marker or 模块打分 as appropriate.
-  NOT for condition-level differential inference (use muscat-pseudobulk) or a Bioconductor front end (use scater-qc or scran-cluster).
+description: Normalize, select variable genes, run PCA, build the neighbor graph, cluster and embed a QC-complete Seurat object in UMAP.
+modality: [multiomics, scrnaseq]
+lane: R
+empirical_hits: 356
 ---
-# seurat-cluster
+## When to Use / Do Not Use
+- Use: a QC-complete Seurat object from `seurat-qc` that needs normalization, PCA, clusters and UMAP.
+- Use: SCTransform instead of LogNormalize by setting `--normalization`.
+- Do not use: an AnnData front end (use `scanpy-cluster`) or a SingleCellExperiment front end (use `scran-cluster`).
+- Do not use: batch correction itself; run `seurat-integrate` after clustering when batches differ.
 
-## When to use / when not
-Use for the cluster stage of a Seurat chain. Keep one front-end ecosystem. Condition inference uses muscat-pseudobulk; cell proportions use speckle-propeller.
+## Canonical Pipeline Position
+`seurat-qc` --(Seurat)--> **seurat-cluster** --(Seurat)--> `seurat-integrate` / `singler-annotate` / `seurat-markers` / `seurat-modulescore` / `monocle3-trajectory`
+Pipelines: `CP-001-scrnaseq-core/seurat`, `CP-051-multiomics-core`
 
-## Input requirements
-QC receives raw integer counts; other modules receive --from-run from seurat-qc / seurat-cluster as applicable, or an unmodified Seurat RDS carrying the same chain state. Cell/sample identifiers must match exactly.
+## Key Parameters & Empirical Defaults
+| Flag | Default | Empirical consensus | Guidance |
+|---|---|---|---|
+| `--normalization` | required | - | LogNormalize or SCTransform; state the route |
+| `--n-hvg` | required | 2000 (6) | number of variable features; state it |
+| `--n-pcs` | required | 30 (56) | PCs computed; state it |
+| `--dims` | required | 30 (4) | PCs used for graph and UMAP; at most `--n-pcs` |
+| `--neighbors` / `--umap-neighbors` | required | - | graph and UMAP neighbor counts |
+| `--resolution` | required | 0.5 (34) | cluster granularity; 0.8 (24) is also common, state it |
+| `--algorithm` | 1 | louvain (34) | 1 Louvain, 2 refined, 3 SLM, 4 Leiden |
+| `--hvg-batch-col` | none | - | batch-aware variable gene union before integration |
 
-## Run
-```bash
-Rscript scripts/run_seurat_cluster.R --help
+## Minimal Calling Example
+```json
+{"module": "seurat-cluster", "engine": "container", "args": {"from-run": "<outdir of the seurat-qc run>", "normalization": "LogNormalize", "n-hvg": 2000, "n-pcs": 30, "dims": 30, "neighbors": 20, "umap-neighbors": 30, "resolution": 0.5}}
 ```
-Supply --input or the supported --from-run and --outdir plus required scientific parameters listed in references/parameters.md. --spec replays resolved parameters; explicit flags override it. MCP registration awaits independent S3.
 
-## What gets produced
-Tables under tables/, standard PDF/PNG figures with captions and figure_spec, draft/methods_results.md, qc/qc_results.csv, qc/engine_warnings.csv, results/results.json, provenance/resolved_spec.json and objects/handoff.json with hashed Seurat, cell metadata and colour registry.
+## Guardrails & Refusals
+- `OS_INVALID_PARAMETER`: PC, HVG, dimension or neighbor counts exceed the data.
+- `OS_MISSING_COLUMN`: the `--hvg-batch-col` column is absent.
+- `OS_MISSING_PARAMETER`: neither `--input` nor `--from-run` is given.
+- Trap: tuning `--resolution` to reach an expected cluster count; clusters are descriptive partitions, not validated cell types.
 
-## Reading the results
-Read QC and the full audited tables first. Descriptive cell-level results do not establish condition differences. Every threshold and input state is recorded in the draft and provenance.
-
-## When a QC rule fires
-Rules OSC-01..03 are sourced in references/qc-rules.md. Input blockers stop before a draft.
-
-## Known limitations
-Independent S3 acceptance is pending. No automatic doublet removal, annotation, gene synonym lookup, gene-set thresholding or condition inference. Scientific thresholds and dimensions need explicit prespecification. Spatial scoring applicability is an owner evidence question, not an inferred suite policy.
-
-## Reference files
-See references/method-basis.md, parameters.md, qc-rules.md, reporting-templates.md and troubleshooting.md.
-
-## Choosing options / 待裁决
-
-Choose LogNormalize for the PBMC library-size normalization workflow, or SCTransform for the separate UMI variance-stabilizing workflow. Choose PCs using the elbow and biology, neighbors using desired local scale, HVGs using data size and study design, and resolution by inspecting markers and sample structure. hvg-method accepts vst, mean.var.plot or dispersion. hvg-batch-col implements the Harmony tutorial union of per-batch HVGs.
-
-Before choosing `--normalization`, call `reference_advise(module='seurat-cluster', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--n-hvg`, call `reference_advise(module='seurat-cluster', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--n-pcs`, call `reference_advise(module='seurat-cluster', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--dims`, call `reference_advise(module='seurat-cluster', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--neighbors`, call `reference_advise(module='seurat-cluster', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--umap-neighbors`, call `reference_advise(module='seurat-cluster', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--resolution`, call `reference_advise(module='seurat-cluster', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--scale-factor`, call `reference_advise(module='seurat-cluster', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--algorithm`, call `reference_advise(module='seurat-cluster', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--min-dist`, call `reference_advise(module='seurat-cluster', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--normalize-normalization-method`, call `reference_advise(module='seurat-cluster', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--sct-vars-to-regress`, call `reference_advise(module='seurat-cluster', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--sct-vst-flavor`, call `reference_advise(module='seurat-cluster', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-Before choosing `--umap-metric`, call `reference_advise(module='seurat-cluster', …)` and `reference_search` for published practice; if no curated evidence exists, show the example/default in references/options.md and ask the user.
-
-See references/options.md for every option, locked defaults, tutorial examples and S0 parameter keys. Alternative native routes may need additional locked packages; package errors are captured.
-
-Native controls: `--cluster-initial-membership`, `--cluster-node-sizes`, `--hvg-mean-function`, `--hvg-dispersion-function`, `--sct-reference-model`, `--sct-residual-features`. These bind FindClusters initial membership/node sizes, HVG mean/dispersion functions and SCTransform reference model/residual features. Before choosing these options, consult `reference_advise` and `reference_search`; if no evidence is curated, show the locked defaults in references/options.md and ask the user. Function names are Seurat names or package::function; the SCT reference is an offline RDS model.
+## Outputs & Figures
+- `tables/clusters.csv`: cluster label per cell.
+- `tables/hvg.csv` and `tables/pca_stdev.csv`: variable features and PC standard deviations.
+- `objects/seurat.rds` and `objects/handoff.json`: clustered Seurat object and its handoff record.
+- `qc/qc_results.csv`: QC rule results.
+- Figures: clusters, pca_elbow, umap_sample.

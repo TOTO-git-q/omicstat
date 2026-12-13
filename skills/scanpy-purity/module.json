@@ -6,6 +6,7 @@
   "entry": "scripts/run_scanpy_purity.py",
   "version": "1.0.0",
   "qc_prefix": "YP",
+  "primary_package": "scanpy",
   "engine_packages": [
     "anndata",
     "scanpy",

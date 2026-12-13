@@ -6,6 +6,7 @@
   "entry": "scripts/run_deseq2_lrt.R",
   "version": "1.1.0",
   "qc_prefix": "DL",
+  "primary_package": "DESeq2",
   "engine_packages": [
     "DESeq2",
     "DEGreport"

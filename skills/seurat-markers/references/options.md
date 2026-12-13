@@ -12,8 +12,8 @@
 | --mode | all; example all; tutorial contrast ident-1=2 versus others | no | none |
 | --ident-1 | none | no | ident_1 |
 | --ident-2 | none | no | ident_2 |
-| --min-pct | 0.01 | no | min_pct |
-| --logfc-threshold | 0.1 | no | logfc_threshold |
+| --min-pct | 0.1 | no | min_pct |
+| --logfc-threshold | 0.25 | no | logfc_threshold |
 | --only-pos | true; example true | no | only_pos |
 | --test | wilcox; example wilcox | no | test |
 | --assay | none | no | assay |

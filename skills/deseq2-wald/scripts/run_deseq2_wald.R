@@ -37,6 +37,7 @@ SPEC <- os_arg_spec(
     os_flag("reference", "string", required = TRUE, help = "reference (denominator) level of the condition column"),
     os_flag("target", "string", required = TRUE, help = "target (numerator) level of the condition column"),
     os_flag("covariates", "string", help = "comma-separated extra design columns (factors) placed before the condition, e.g. batch"),
+    os_flag("sv-from-run", "path", must_exist = TRUE, help = "sva-batch run (method sva or svaseq) handing on an sv_table; SV1..SVn enter the design as numeric covariates of these uncorrected counts; its --study-var and --covariates must equal --condition and --covariates"),
     os_flag("min-count", "int", default = 10L, range = c(0, 1e9), help = "pre-filter: minimum count"),
     os_flag("min-samples", "int", default = 0L, range = c(0, 1e6), help = "pre-filter: samples that must reach the minimum count; 0 = the smaller compared group"),
     os_flag("alpha", "num", default = 0.05, range = c(1e-6, 0.5), help = "FDR level: independent-filtering target and significance cutoff for adjusted P"),
@@ -89,9 +90,44 @@ if (!is.null(args[["from-run"]])) {
 colour_reg <- if (!is.null(upstream$objects$colour_registry)) os_colour_registry_read(upstream$objects$colour_registry$path) else os_colour_registry_new()
 mat <- os_read_matrix(counts_path, "count matrix")
 st <- os_align_samples(mat, os_read_sample_table(samples_path, args[["sample-col"]]), args[["sample-col"]])
+# Surrogate variables from an sva-batch run (sv_covariates handoff). Only the
+# sv_table object is read; the run's batch-corrected matrix stays display-only
+# and OS_BATCH_CORRECTED_INPUT is unchanged for every other object.
+sv_cols <- character(0); svr <- NULL
+if (!is.null(args[["sv-from-run"]])) {
+  svr <- read_handoff(args[["sv-from-run"]], expect = list(sv_table = "sv_table"))
+  if (!identical(svr$module, "sva-batch"))
+    stop(sprintf("OS_HANDOFF_MISMATCH: --sv-from-run needs an sva-batch run; this run is from %s.", svr$module), call. = FALSE)
+  if (!identical(svr$state$study_var, args$condition))
+    stop(sprintf("OS_CONFLICTING_PARAMETERS: the surrogate variables were estimated protecting '%s' but --condition is '%s'; re-run sva-batch with --study-var %s.",
+                 svr$state$study_var, args$condition, args$condition), call. = FALSE)
+  # The surrogate variables were fitted orthogonal to the sva-batch model (study
+  # variable + covariates). A design term they did not protect can be absorbed
+  # into an SV, and a protected term left out changes what the SVs adjust for.
+  if (!"covariates" %in% names(svr$state) || is.null(svr$state$study_var_type))
+    stop("OS_HANDOFF_MISMATCH: this sva-batch run does not record the --covariates and --study-var-type its surrogate variables protect; re-run sva-batch.", call. = FALSE)
+  if (!identical(svr$state$study_var_type, "categorical"))
+    stop(sprintf("OS_CONFLICTING_PARAMETERS: the surrogate variables were estimated with --study-var-type %s, but deseq2-wald tests a categorical --condition; re-run sva-batch with --study-var-type categorical.",
+                 svr$state$study_var_type), call. = FALSE)
+  sv_protected <- sort(as.character(unlist(svr$state$covariates)))
+  if (!identical(sv_protected, sort(args$covariates)))
+    stop(sprintf("OS_CONFLICTING_PARAMETERS: the surrogate variables were estimated protecting covariates [%s] but --covariates is [%s]; use the same --covariates in sva-batch and deseq2-wald.",
+                 paste(sv_protected, collapse = ", "), paste(args$covariates, collapse = ", ")), call. = FALSE)
+  sv_tab <- utils::read.csv(svr$objects$sv_table$path, check.names = FALSE, stringsAsFactors = FALSE)
+  sv_cols <- setdiff(names(sv_tab), "sample")
+  if (!"sample" %in% names(sv_tab) || !length(sv_cols))
+    stop("OS_INVALID_INPUT: the sv_table has no surrogate variable column (num.sv estimated 0); there is nothing to add to the design.", call. = FALSE)
+  if (anyDuplicated(sv_tab$sample) || !setequal(sv_tab$sample, rownames(st)))
+    stop("OS_INVALID_DESIGN: the sv_table samples differ from the samples of the count matrix; estimate the surrogate variables on the same samples.", call. = FALSE)
+  clash <- intersect(sv_cols, c(names(st), args$covariates))
+  if (length(clash))
+    stop(sprintf("OS_CONFLICTING_PARAMETERS: surrogate variable column(s) %s already exist in the sample table or --covariates.", paste(clash, collapse = ", ")), call. = FALSE)
+  for (sv in sv_cols) st[[sv]] <- sv_tab[[sv]][match(rownames(st), sv_tab$sample)]
+}
+args$sv_cols <- sv_cols
 dw_check_design_args(st, args$condition, args$reference, args$target, args$covariates)
 os_check_sample_condition(st, args[["sample-col"]], args$condition)
-dw_check_prefilter_rule(st, args$condition, args$covariates, args[["min-samples"]])
+dw_check_prefilter_rule(st, args$condition, c(args$covariates, sv_cols), args[["min-samples"]])
 symbols <- NULL
 if (!is.null(args[["gene-annotation"]])) {
   ga <- os_read_sample_table(args[["gene-annotation"]], "feature_id")
@@ -148,6 +184,7 @@ os_engine_capture({
   os_write_text(readLines(samples_path, warn = FALSE), file.path(obj, "sample_table.csv"))
   # ranked_list hand-off (MODULE_BUILD_BRIEF sec 3; S1 cross-module rule 2):
   # the unshrunken Wald statistic of this single contrast, named and directed.
+  sv_state <- if (length(sv_cols)) list(sv_covariates = sv_cols, sv_source_run = svr$run_id, sv_method = svr$state$method) else list()
   lfc_t <- args[["lfc-threshold"]]
   rl <- os_ranked_list_write(file.path(obj, "ranked_list.csv"), ft$feature_id, ft$symbol, ft$stat, meta = list(
     metric = if (lfc_t > 0) sprintf("DESeq2 Wald statistic of the threshold test (lfcThreshold = %s, altHypothesis = greaterAbs)", format(lfc_t)) else "DESeq2 Wald statistic",
@@ -170,18 +207,20 @@ os_engine_capture({
                                ranked_list = list(path = rl$path, type = "ranked_list"),
                                ranked_list_meta = list(path = rl$meta_path, type = "ranked_list_meta")),
                 ecosystem = "neutral",
-                state = list(contrast = sprintf("%s: %s vs %s", args$condition, args$target, args$reference),
+                state = c(list(contrast = sprintf("%s: %s vs %s", args$condition, args$target, args$reference),
                              design = r$design$formula_text, shrinkage = args$shrinkage, alpha = args$alpha,
                              lfc_threshold = args[["lfc-threshold"]], display_lfc_filter = args[["display-lfc-filter"]],
-                             ranked_list = rl$meta),
-                upstream_runs = upstream$upstream_runs %||% character(0))
+                             ranked_list = rl$meta), sv_state),
+                upstream_runs = unique(c(upstream$upstream_runs, svr$upstream_runs, svr$run_id)) %||% character(0))
   outs <- c("tables/feature_table.csv", "tables/deseq2_results_full.csv", "qc/qc_results.csv", "draft/methods_results.md",
             "results/deseq2_wald_results.json", if (!is.null(disp)) "tables/display_filtered.csv")
   os_write_provenance(outdir, DW_MODULE, DW_MODULE_VERSION, canon_argv, basename(.this), seed,
                       inputs = c(list(counts = counts_path, samples = samples_path),
-                                 if (!is.null(args[["gene-annotation"]])) list(gene_annotation = args[["gene-annotation"]])),
+                                 if (!is.null(args[["gene-annotation"]])) list(gene_annotation = args[["gene-annotation"]]),
+                                 if (length(sv_cols)) list(sv_table = svr$objects$sv_table$path)),
                       outputs = c(outs, "objects/ranked_list.csv", "objects/ranked_list.meta.json"), upstream = upstream,
-                      extra = list(design = r$design$formula_text, coefficient = r$coef))
+                      extra = c(list(design = r$design$formula_text, coefficient = r$coef),
+                                if (length(sv_cols)) list(sv_covariates = sv_cols, sv_source_run = svr$run_id)))
 }, "provenance", elog)
 
 # ---- 10. closing line -------------------------------------------------------

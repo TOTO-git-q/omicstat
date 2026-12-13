@@ -17,14 +17,14 @@ upstream <- out; out <- file.path(scratch,"markers_anchor")
 run("seurat-markers",c("--from-run",upstream,"--outdir",out,"--seed","42"))
 x <- readRDS(file.path(upstream,"objects/seurat.rds")); SeuratObject::Idents(x) <- x$cluster
 actual <- read.csv(file.path(out,"tables/markers_full.csv"))
-expected <- Seurat::FindAllMarkers(x,only.pos=TRUE,random.seed=42,verbose=FALSE)
+expected <- Seurat::FindAllMarkers(x,only.pos=TRUE,logfc.threshold=0.25,min.pct=0.1,random.seed=42,verbose=FALSE)
 check(isTRUE(all.equal(actual,read.csv(text=paste(capture.output(write.csv(expected,row.names=FALSE)),collapse="\n")))),"REPLAY native FindAllMarkers table")
 check(ncol(x)==2638L && length(unique(actual$cluster))==9L,"printed PBMC cell/cluster shape")
 cat("OBSERVED marker rows",nrow(actual),"above log2FC 1",sum(actual$avg_log2FC>1),"\n")
 # Contrast in the tutorial; preserve numeric values without historical rounding tolerance inflation.
 contrast <- file.path(scratch,"markers_contrast")
 run("seurat-markers",c("--from-run",upstream,"--outdir",contrast,"--mode","contrast","--ident-1","2","--only-pos","false","--seed","42"))
-ct <- read.csv(file.path(contrast,"tables/markers_full.csv")); native <- Seurat::FindMarkers(x,ident.1="2",random.seed=42,verbose=FALSE)
+ct <- read.csv(file.path(contrast,"tables/markers_full.csv")); native <- Seurat::FindMarkers(x,ident.1="2",logfc.threshold=0.25,min.pct=0.1,random.seed=42,verbose=FALSE)
 check(identical(ct$gene,rownames(native)),"REPLAY tutorial contrast gene identities")
 check(isTRUE(all.equal(ct$avg_log2FC,native$avg_log2FC)),"REPLAY contrast native log2FC")
 cat("OBSERVED contrast head",paste(head(ct$gene,5),collapse=","),"IL32 FC",ct$avg_log2FC[ct$gene=="IL32"],"\n")
@@ -56,7 +56,7 @@ check(isTRUE(all.equal(r$tables$markers_full,native)),"all supplied native mean.
 
 for(d in c(out,contrast)) {
  methods <- paste(readLines(file.path(d,"draft/methods_results.md")),collapse="\n")
- check(all(vapply(c("native wilcox test","logfc.threshold=0.1","min.pct=0.01","Fold-change base=2","Bonferroni correction over all features","delegates the Wilcoxon test to presto"),grepl,logical(1),x=methods,fixed=TRUE)),"resolved Methods/test/prefilters/Bonferroni both routes")
+ check(all(vapply(c("native wilcox test","logfc.threshold=0.25","min.pct=0.1","Fold-change base=2","Bonferroni correction over all features","delegates the Wilcoxon test to presto"),grepl,logical(1),x=methods,fixed=TRUE)),"resolved Methods/test/prefilters/Bonferroni both routes")
 }
 
 # Native group.by must not bypass sample-aware refusal, in either mode.

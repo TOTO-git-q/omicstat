@@ -1,43 +1,48 @@
 ---
 name: clusterprofiler-ora
-description: >
-  Run GO over-representation analysis and produce a full enrichment table, dot plot, QC, and filled Methods/Results draft. Use for selected gene lists with an explicit eligible universe, GO enrichment, ORA, 过度富集, 通路富集. NOT for ranked-list GSEA (use clusterprofiler-gsea). NOT for several lists (use clusterprofiler-compare).
+description: Test GO or user-supplied gene sets for over-representation in a thresholded gene list against an explicit eligible background, in human or mouse.
+modality: [atac_chip, bulk_rnaseq, methylation, proteomics, scrnaseq, spatial]
+lane: R
+empirical_hits: 170
 ---
-# clusterprofiler-ora
+## When to Use / Do Not Use
+- Use: a selected gene list plus the full list of genes that were eligible for selection (`--input`, `--universe`).
+- Use: the feature_table of a differential module; finite padj rows define the universe (`--from-run`).
+- Do not use: a full ranked list without a threshold (use `clusterprofiler-gsea` or `fgsea-prerank`).
+- Do not use: a background that is the whole genome when only expressed genes could be selected.
 
-## When to use / when not
-Use when a selected gene list and its selection-eligible background are available. Use `clusterprofiler-gsea` for a continuous ranked list; use `clusterprofiler-compare` for several lists.
+## Canonical Pipeline Position
+`deseq2-wald` / `edger-qlf` --(feature_table)--> **clusterprofiler-ora** --(enrichment_table)--> report
+Pipelines: `CP-001-scrnaseq-core/seurat`, `CP-006-bulk_rnaseq-core`, `CP-016-atac_chip-core`, `CP-021-spatial-core`, `CP-026-proteomics-core`, `CP-055-methylation-core`
 
-## Input requirements
-CSV files with one ID column, or `--from-run` with an untampered `feature_table`. Direct input requires a rule explaining which genes could have been selected. `--from-run` uses all finite adjusted P rows as the background and selects rows with padj below `--alpha`. IDs must match the OrgDb key type.
+## Key Parameters & Empirical Defaults
+| Flag | Default | Empirical consensus | Guidance |
+|---|---|---|---|
+| `--input` / `--universe` / `--selection-rule` | none | - | all three with direct input; the rule states selection and eligibility |
+| `--organism` | human | - | human uses org.Hs.eg.db, mouse uses org.Mm.eg.db |
+| `--key-type` | ENTREZID | - | must match the IDs of both files |
+| `--database` | GO | - | GO, or custom for a user-supplied GMT; KEGG and MSigDB are not bundled |
+| `--ontology` | BP | bp (4) | state the ontology; ALL needs an explicit `--pool` |
+| `--alpha` | 0.05 | padj 0.05 (32) | BH level of the separate flag and figure |
+| `--min-size` | 10 | - | minimum set size |
+| `--max-size` | 500 | - | maximum set size |
+| `--simplify` | off | - | adds a Wang-simplified display table |
 
-## Run
-`Rscript scripts/run_clusterprofiler_ora.R --input genes.csv --universe eligible.csv --selection-rule 'padj < 0.05' --outdir run`
+## Minimal Calling Example
+```json
+{"module": "clusterprofiler-ora", "engine": "container", "args": {"from-run": "<outdir of the deseq2-wald run>"}}
+```
 
-`--ontology BP` is the preset. `--ontology ALL` requires an explicit `--pool TRUE` or `FALSE`: with `FALSE` clusterProfiler tests BP, CC and MF separately, each with its own effective input, background and BH family (reported per ontology); with `TRUE` the three are one collection and one BH family. `--simplify` adds a display table and the merged-term -> representative-term relation without changing the original result.
+## Guardrails & Refusals
+- `OS_INVALID_UNIVERSE`: a selected gene is outside the universe, or the selection is the whole universe.
+- `OS_MISSING_PARAMETER`: direct input without `--universe` or `--selection-rule`, or ontology ALL without `--pool`.
+- `OS_CONFLICTING_PARAMETERS`: `--from-run` with `--universe`, or `--pool` without ontology ALL.
+- `OS_INVALID_PARAMETER`: `--key-type` is not supported by the OrgDb of `--organism`.
+- Trap: Ensembl or symbol IDs with the default `--key-type ENTREZID`; most genes then fall outside the annotation.
 
-### Via MCP
-Call `omicstat_run` with `module="clusterprofiler-ora"` and the same flags as args; read with `omicstat_read`. See `references/parameters.md` and `--help` for all defaults.
-
-## What gets produced
-`tables/enrichment_full.csv` (original IDs, `test_family` column), `tables/test_families.csv` (effective input/background, tested terms and BH scope per testing family), `tables/gene_symbol_map.csv` and `tables/enrichment_full_symbols.csv` (symbols via the setReadable mapping), optional `tables/enrichment_simplified_display.csv` with `tables/simplify_relation.csv`, `figures/ora_dotplot.*` when significant terms exist, `qc/qc_results.csv`, `qc/engine_warnings.csv`, `results/clusterprofiler_ora_results.json`, `draft/methods_results.md`, `objects/handoff.json`, provenance and resolved spec.
-
-## Reading the results
-The full table contains all tested, overlapping terms, with raw P, BH adjusted P, q-value and a separate BH flag. Each term keeps its real GeneRatio/BgRatio; for ALL with pool = FALSE the denominators and adjusted P values belong to that term's ontology, so read `tables/test_families.csv` before comparing across ontologies. The Methods draft names clusterProfiler, enrichGO, enrichit, GO.db (GO release date) and org.Hs.eg.db from the actual run. An absent term may have had zero overlap or lacked mapping. The dot plot shows only terms under the requested BH threshold.
-
-## When a QC rule fires
-Read `references/qc-rules.md`; CO-01 warns about mapping loss, CO-02 states that no term passed the threshold, and CO-03 points to package warnings.
-
-## Known limitations
-Only the registered human GO annotation is bundled. KEGG, MSigDB and Reactome are never bundled; they run only as user-supplied local files with `--database custom` (section "User-supplied gene sets"), otherwise `OS_REFDATA_MISSING` explains that route. The registry does not yet contain a container GO asset hash. The full-table cutoff reconciliation remains under 待裁决.
-
-## User-supplied gene sets
-
-omicstat never bundles or downloads KEGG, PanglaoDB, MSigDB or similar gene sets. A local file that the user obtained (for example with the web app's public-data tool, or KEGG pathways from the KEGG REST API under its academic terms) runs through `--database custom`, using `clusterProfiler::enricher` (TERM2GENE/TERM2NAME from the GMT). Give `--gene-sets-provenance <json>` (written by the download tool), or without it `--gene-sets-source`, `--gene-sets-version` and `--gene-sets-id-type` explicitly: these are never guessed. Optional: `--gene-sets-species`, `--gene-sets-name`, `--gene-sets-terms`. The analysis key type is `--key-type`.
-
-`Rscript scripts/run_clusterprofiler_ora.R --input genes.csv --universe eligible.csv --selection-rule "padj < 0.05" --database custom --gene-sets kegg_hsa.gmt --gene-sets-provenance kegg_hsa.provenance.json --outdir run`
-
-The file's SHA-256 is computed at run time and must equal the provenance `sha256` (`OS_REFDATA_MISMATCH` otherwise). A GMT must be tab-separated with a term ID, a description and at least one gene per line (`OS_INVALID_INPUT`). The gene-set identifier type must equal the analysis key type; identifiers are never converted (`OS_GENE_SET_ID_MISMATCH`). Species is compared with Homo sapiens (the module is bound to org.Hs.eg.db) (`OS_GENE_SET_SPECIES_MISMATCH`). Fewer than 10% of the unique set genes present in the analysed features is refused as a probable identifier error (`OS_GENE_SET_LOW_OVERLAP`). The KEGG term-ID exclusion applies to bundled/registered collections only, never to user files. The record (name, source, release, retrieval time, URLs, terms, ID type, species, SHA-256, overlap, "user-supplied, not bundled with omicstat") is written to `provenance/user_gene_sets.json` and `provenance/provenance.json`, and one Methods sentence states it. The user is responsible for the terms of use of the file.
-
-## Reference files
-`references/method-basis.md`, `parameters.md`, `qc-rules.md`, `reporting-templates.md`, `troubleshooting.md`.
+## Outputs & Figures
+- `tables/enrichment_full.csv`: every tested term (GeneRatio, BgRatio, P, BH adjusted P, test family).
+- `tables/test_families.csv`: effective input and background per testing family.
+- `tables/enrichment_full_symbols.csv`: the same terms with gene symbols.
+- `qc/qc_results.csv`: universe, mapping and family rules.
+- Figures: dot plot of the top terms.

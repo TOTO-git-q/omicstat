@@ -460,7 +460,15 @@ One reseal on the frozen core image `omicstat-r:2026.10.4` (id sha256:16b79c344a
 <!-- candidates:begin -->
 ## 标准化候选模块（自动生成）
 
-当前没有 candidate 模块。已接受模块及入口见路由表。
+仅供候选能力识别；不在 accepted 运行路由或在线文献映射中。代码/数据契约、实际测试和阻塞见各包 docs/build 报告。这些候选的 golden 与 module_lock 已在 2026-10-20 的收敛重封印中于 omicstat-r:2026.10.4 写入（canonical 验收运行的字节哈希）；状态仍为 candidate，进入 accepted 路由须 owner 批准。原文中的历史生产验收叙述不代表这些候选已验收。
+
+| Module | Domain | Declared question | Status |
+| --- | --- | --- | --- |
+| `omicstat-intensity-diff` | expression | Two-group differential abundance on a generic intensity matrix (proteomics, metabolomics, lipidomics) with limma or Welch t | candidate |
+| `scdblfinder-doublets` | sc-qc | Score and call heterotypic doublets in one droplet library with scDblFinder from raw UMI counts and an explicit expected doublet rate | candidate |
+| `decontx-ambient` | sc-qc | Estimate per-cell ambient RNA contamination and corrected counts for one droplet library with decontX from raw UMI counts bound by provenance | candidate |
+| `chipseeker-chromatin` | epigenomics | Annotate ChIP-seq or ATAC peaks with the nearest transcript or gene, genomic region and distance to TSS using ChIPseeker and a declared hg38 or mm10 genome | candidate |
+| `spatial-deconv` | spatial | Estimate cell-type proportions of spatial transcriptomics pixels against a labelled single-cell reference with spacexr RCTD (createRctd and runRctd) | candidate |
 <!-- candidates:end -->
 
 ## Production promotion and module acceptance (2026-10-20)

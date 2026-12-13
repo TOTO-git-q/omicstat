@@ -8,7 +8,7 @@ for (f in c("args.R", "engine_run.R", "module_kit.R", "handoff.R", "enrich_rank_
 for (f in c("gsva_score_core.R", "gsva_score_report.R", "gsva_score_qc.R")) source(file.path(dirname(.this), f))
 SPEC <- os_arg_spec(
   usage = "Rscript run_gsva_score.R --input <csv>|--from-run <dir> --input-scale <scale> --outdir <dir> [options]",
-  description = "GSVA pathway scores from continuous expression, handed on for later analysis; no group inference.",
+  description = "GSVA or ssGSEA pathway scores from continuous expression, handed on for later analysis; no group inference.",
   flags = c(list(
     os_flag("input", "path", must_exist = TRUE, help = "feature-by-sample expression CSV"),
     os_flag("from-run", "path", must_exist = TRUE, help = "upstream expression_matrix / batch_corrected_matrix handoff or limma run"),
@@ -16,6 +16,9 @@ SPEC <- os_arg_spec(
     os_flag("outdir", "path", required = TRUE, help = "output directory"),
     os_flag("spec", "path", must_exist = TRUE, help = "replay prior resolved spec"),
     os_flag("input-scale", "enum", required = TRUE, values = c("vst", "logcpm", "normalized_array", "counts"), help = "declared expression scale"),
+    os_flag("method", "enum", default = "gsva", values = c("gsva", "ssgsea"), help = "scoring method: gsva (kernel ECDF) or ssgsea (single-sample rank-based GSEA, no kernel)"),
+    os_flag("ssgsea-alpha", "num", default = 0.25, range = c(0, 1), help = "ssGSEA rank weight exponent (--method ssgsea only)"),
+    os_flag("ssgsea-normalize", "enum", default = "true", values = c("true", "false"), help = "ssGSEA range normalisation of scores across all sets and samples of the run (--method ssgsea only)"),
     os_flag("kcdf", "enum", default = "auto", values = c("auto", "Gaussian", "Poisson", "none"), help = "GSVA ECDF kernel choice; counts require explicit Poisson"),
     os_flag("collection", "string", default = "msigdb_collections", help = "offline registered collection ID, or user for a user-supplied --gene-sets GMT"),
     os_flag("gene-sets", "path", must_exist = TRUE, help = "local GMT: the registered file matching its SHA-256, or the user-supplied GMT of --collection user"),
@@ -40,6 +43,13 @@ if (!is.null(a$reference) || !is.null(a$target) || !is.null(a$covariates))
               "the scores."), call. = FALSE)
 if (is.null(a$input) && is.null(a[["from-run"]])) stop("OS_MISSING_PARAMETER: give --input or --from-run.", call. = FALSE)
 if (a[["min-size"]] > a[["max-size"]]) stop("OS_INVALID_PARAMETER: --min-size exceeds --max-size.", call. = FALSE)
+ssgsea <- identical(a$method, "ssgsea")
+if (ssgsea && "kcdf" %in% attr(a, "given") && !identical(a$kcdf, "auto"))
+  stop("OS_CONFLICTING_PARAMETERS: --kcdf is a GSVA kernel option; --method ssgsea has no kernel.", call. = FALSE)
+if (ssgsea && a[["input-scale"]] == "counts")
+  stop("OS_INVALID_PARAMETER: --method ssgsea ranks expression within each sample and has no count kernel; supply a log-scale matrix (vst, logcpm or normalized_array).", call. = FALSE)
+if (!ssgsea && any(c("ssgsea-alpha", "ssgsea-normalize") %in% attr(a, "given")) && (!identical(a[["ssgsea-alpha"]], 0.25) || !identical(a[["ssgsea-normalize"]], "true") || !"spec" %in% attr(a, "given")))
+  stop("OS_CONFLICTING_PARAMETERS: --ssgsea-alpha and --ssgsea-normalize apply only to --method ssgsea.", call. = FALSE)
 if (a[["input-scale"]] == "counts" && (a$kcdf != "Poisson" || !"kcdf" %in% attr(a, "given")))
   stop("OS_INVALID_PARAMETER: integer counts require explicit --kcdf Poisson.", call. = FALSE)
 if (a[["input-scale"]] != "counts" && a$kcdf == "Poisson")
@@ -146,7 +156,7 @@ os_engine_capture({
     if (!is.null(st_in) || is.null(samples_path)) utils::write.csv(st, sp, row.names = FALSE) else file.copy(samples_path, sp, overwrite = TRUE)
     objects$sample_table <- list(path = sp, type = "sample_table")
   }
-  state <- list(input_scale = a[["input-scale"]], input_storage = r$input_storage,
+  state <- list(method = a$method, input_scale = a[["input-scale"]], input_storage = r$input_storage,
                 input_object = source_info$object, precision_weights_used = FALSE,
                 kcdf_requested = a$kcdf, kernel_used = r$kernel, collection = a$collection,
                 collection_species = collection$entry$species, collection_sha256 = collection$sha256,
@@ -165,7 +175,7 @@ os_engine_capture({
   if (user_coll) inputs <- c(inputs, os_user_genesets_inputs(a)[-1])
   os_write_provenance(outdir, GV_MODULE, GV_MODULE_VERSION, canon, basename(.this), a$seed,
                       inputs = inputs, outputs = outputs, upstream = upstream,
-                      extra = c(list(collection = a$collection, collection_sha256 = collection$sha256,
+                      extra = c(list(method = a$method, collection = a$collection, collection_sha256 = collection$sha256,
                                    input_scale = a[["input-scale"]], kernel_used = r$kernel,
                                    input_object = source_info$object, input_source = source_info$sentence,
                                    precision_weights_used = FALSE, inference = FALSE,

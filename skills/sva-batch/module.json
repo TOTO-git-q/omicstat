@@ -6,6 +6,7 @@
   "entry": "scripts/run_sva_batch.R",
   "version": "1.1.0",
   "qc_prefix": "SB",
+  "primary_package": "sva",
   "engine_packages": [
     "sva",
     "limma"

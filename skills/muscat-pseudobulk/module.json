@@ -6,6 +6,7 @@
   "entry": "scripts/run_muscat_pseudobulk.R",
   "version": "1.0.0",
   "qc_prefix": "MP",
+  "primary_package": "muscat",
   "engine_packages": [
     "muscat"
   ],

@@ -18,7 +18,7 @@ gsva_score_render <- function(r, a, st, group_col, outdir) {
   extra <- c(extra, "figures/score_heatmap.png", "figures/score_heatmap.pdf", "figures/score_heatmap.figure_spec.json")
   if (!is.null(st) && !is.null(group_col)) {
     pg <- os_score_by_group(r$scores, st, sample_col = a[["sample-col"]], group_col = group_col, max_sets = 12,
-                            value_title = "GSVA score", journal = a$journal)
+                            value_title = if (identical(a$method, "ssgsea")) "ssGSEA score" else "GSVA score", journal = a$journal)
     figs$score_by_group <- os_finalize_figure(pg, file.path(outdir, "figures", "score_by_group"), width = "double", journal = a$journal)
     extra <- c(extra, "figures/score_by_group.png", "figures/score_by_group.pdf", "figures/score_by_group.figure_spec.json")
   }
@@ -52,11 +52,16 @@ gsva_score_report <- function(r, a, qc, collection, outdir, templates_path, corr
                inference = FALSE, inference_status = "not performed; score inference awaits the owner decision (S1 P-3)",
                corrected_input = corrected_input,
                corrected_sentence = if (corrected_input) "The input was batch-corrected; the scores are handed on typed batch_corrected_matrix (batch-corrected lineage) and are for display only." else "The input was not batch-corrected.")
+  ssgsea <- identical(a$method, "ssgsea")
+  if (ssgsea) {
+    for (k in c("kcdf", "kernel", "n_constant_rows")) vals[[k]] <- NULL
+    vals$method <- "ssgsea"; vals$ssgsea_alpha <- a[["ssgsea-alpha"]]; vals$ssgsea_normalize <- a[["ssgsea-normalize"]]
+  }
   tm <- os_read_templates(templates_path)
   caps <- vapply(names(figures), function(n) sprintf("- **%s** (figures/%s.pdf): %s", n, n, figures[[n]]$spec_obj$caption %||% ""), "")
   text <- c("# gsva-score Methods and Results", "", "## Methods", "",
-            os_fill_template(tm$methods, vals), "", "## Results", "",
-            os_fill_template(tm$results, vals), "", "## Figure legends", "", caps)
+            os_fill_template(if (ssgsea) tm$methods_ssgsea else tm$methods, vals), "", "## Results", "",
+            os_fill_template(if (ssgsea) tm$results_ssgsea else tm$results, vals), "", "## Figure legends", "", caps)
   os_write_text(text, file.path(outdir, "draft", "methods_results.md"))
   vals$qc_triggered <- qc$table$id[qc$table$triggered]
   vals$set_sizes <- r$set_table

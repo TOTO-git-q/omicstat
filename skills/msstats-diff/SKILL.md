@@ -1,39 +1,48 @@
 ---
 name: msstats-diff
-description: >
-  MSstats protein abundance contrasts with declared biological replication. Candidate only; explicit declarations and development-mode are required.
+description: Test two-condition protein abundance from label-free feature-level proteomics with the MSstats linear model and declared biological replication.
+modality: [proteomics]
+lane: R
+empirical_hits: 12
 ---
+## When to Use / Do Not Use
+- Use: a canonical MSstats long table of label-free feature-level intensities with a declared replicate design.
+- Use: independent or paired biological replicates compared as a target-vs-reference contrast.
+- Do not use: abundance with intensity-dependent dropout modelled explicitly (use `proda-diff`).
+- Do not use: TMT or isotope-labelled designs, or a protein-level matrix (use `limma-array`).
 
-# msstats-diff
+## Canonical Pipeline Position
+`(start)` --(MSstats long table)--> **msstats-diff** --(feature_table)--> `clusterprofiler-ora`
+Pipelines: `CP-026-proteomics-core`
 
-## When to use / when not
-MSstats protein abundance contrasts with declared biological replication. Candidate development use only. Do not interpret exploratory fixture runs as clinical evidence or production acceptance. See the source-science limitations in references/source-evidence/SKILL.md.
+## Key Parameters & Empirical Defaults
+| Flag | Default | Empirical consensus | Guidance |
+|---|---|---|---|
+| `--design` | required | - | independent or paired biological replicates |
+| `--reference` / `--target` | required | - | conditions of the contrast; fix before seeing results |
+| `--normalization` | required | equalize medians (1) | none, equalizeMedians or quantile; state the choice |
+| `--censored-int` | required | - | which intensities are censored: NA, 0 or none |
+| `--mb-impute` | required | - | model-based imputation decision; true needs a censoring policy |
+| `--feature-id-type` | required | - | declared protein identifier namespace |
+| `--alpha` | 0.05 | padj 0.05 (2) | BH display threshold; it does not refit |
+| `--development-mode` | off | - | explicit run switch; without it the run stops |
 
-## Input requirements
-A real StudyContract JSON is required; the engine computes its byte SHA256. Declare biological units, design, scale, reference and multiplicity before inspecting significance. Technical repeats never increase biological sample size. See references/parameters.md and tests/acceptance.json.
-
-## Run
-Run from the module directory with a new output directory. A prior run can be replayed with --spec and a different --outdir. Required scientific options have no inferred defaults.
-
-```sh
-Rscript scripts/run_msstats_diff.R --input /path/to/fixtures/msstats_long.csv --design independent --reference A --target B --normalization none --censored-int NA --mb-impute false --feature-id-type simulation --study-contract /path/to/fixtures/contract.json --development-mode --seed 20261015 --outdir /path/to/new-run
+## Minimal Calling Example
+```json
+{"module": "msstats-diff", "engine": "container", "args": {"input": "/workspace/msstats_long.csv", "design": "independent", "reference": "A", "target": "B", "normalization": "none", "censored-int": "NA", "mb-impute": "false", "feature-id-type": "UniProt", "development-mode": true}}
 ```
 
-## What gets produced
-Tables, typed candidate handoff, provenance and replay specification, QC and shared figures. Native model objects stay quarantined. The current module is candidate, with golden/seal stages deferred_by_owner.
+## Guardrails & Refusals
+- `OS_MODULE_UNSEALED`: `--development-mode` is not given.
+- `OS_PSEUDOREPLICATION`: a condition has one biological replicate.
+- `OS_UNSUPPORTED_INPUT`: heavy-labelled or TMT input.
+- `OS_AMBIGUOUS_FEATURE`: a peptide maps to more than one protein.
+- `OS_INVALID_INPUT`: duplicated feature rows or negative intensities.
+- Trap: counting technical runs of one sample as replicates; the design must state the biological relationship.
 
-## Reading the results
-Read QC first. Report effect direction, confidence interval, biological n and multiplicity family. Printed anchors are in tests/anchors.json with absolute tolerances and explicit scope; original obtained/pass fields are not reused as current test results.
-
-## When a QC rule fires
-Any blocker prevents manuscript inference. Resolve input/design problems upstream; never bypass them or relabel technical repeats. tests/refusals.csv binds typed nonzero entry-point refusals.
-
-## Known limitations
-No owner visual/scientific acceptance or production seal. Cloud developer package versions may differ from the original R4.6.1 image. Historical source evidence is archived with its commit and is not fresh acceptance. The 24 canonical table comparison requires the independently preserved evidenceH manifest; absence is a blocked gate, not a pass.
-
-## Reference files
-- references/parameters.md: declared CLI interface
-- installed_api.json and scripts/calls_registry.json: source candidate API evidence
-- tests/anchors.json, tests/acceptance.json, tests/refusals.csv: executable checks
-- references/source-evidence/provenance.json: exact source snapshot provenance
-- ../_shared/STUDY_CONTRACT.md: shared byte/hash contract
+## Outputs & Figures
+- `tables/feature_table.csv`: one row per protein (log2fc, pvalue, padj).
+- `tables/engine_full.csv`: full MSstats comparison table.
+- `tables/protein_level.csv`: summarized protein-level abundances.
+- `draft/analysis_audit.md`: settings and denominators of the run.
+- Figures: volcano.

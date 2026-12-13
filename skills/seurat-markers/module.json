@@ -6,6 +6,7 @@
   "entry": "scripts/run_seurat_markers.R",
   "version": "1.0.0",
   "qc_prefix": "SM",
+  "primary_package": "Seurat",
   "engine_packages": [
     "Seurat",
     "SeuratObject"
@@ -94,12 +95,12 @@
     },
     {
       "flag": "--min-pct",
-      "default": 0.01,
+      "default": 0.1,
       "source": "legacy calls_registry.flag_defaults"
     },
     {
       "flag": "--logfc-threshold",
-      "default": 0.1,
+      "default": 0.25,
       "source": "legacy calls_registry.flag_defaults"
     },
     {

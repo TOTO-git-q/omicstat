@@ -1,7 +1,7 @@
 # Reporting templates
 
 ```template methods
-seurat-integrate was run with Seurat {version} using harmony::RunHarmony or IntegrateLayers(method=HarmonyIntegration), FindNeighbors, FindClusters and RunUMAP with the recorded, explicit parameters: {parameters}. This is a descriptive single-cell analysis. {details}
+seurat-integrate was run with Seurat {version} using harmony::RunHarmony or IntegrateLayers(method=HarmonyIntegration, CCAIntegration or RPCAIntegration), FindNeighbors, FindClusters and RunUMAP with the recorded, explicit parameters: {parameters}. This is a descriptive single-cell analysis. {details}
 ```
 
 ```template results

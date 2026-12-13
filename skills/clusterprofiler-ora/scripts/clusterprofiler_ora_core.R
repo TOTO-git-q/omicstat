@@ -4,6 +4,24 @@ CO_MODULE <- "clusterprofiler-ora"
 CO_VERSION <- "1.1.0"
 CO_MODULE_VERSION <- "1.1.0"
 
+# Annotation species (--organism): org.Hs.eg.db for human, org.Mm.eg.db for mouse.
+co_orgdb <- function(a) {
+  mouse <- identical(a$organism, "mouse")
+  pkg <- if (mouse) "org.Mm.eg.db" else "org.Hs.eg.db"
+  if (!requireNamespace(pkg, quietly = TRUE))
+    stop(sprintf("OS_REFDATA_MISSING: %s is not installed in this environment.", pkg), call. = FALSE)
+  list(pkg = pkg, db = getExportedValue(pkg, pkg), species = if (mouse) "Mus musculus" else "Homo sapiens")
+}
+
+# Registered GO reference; for mouse the OrgDb fields name org.Mm.eg.db.
+co_registry_go <- function(suite, orgdb) {
+  ref <- os_enrich_registry_go(suite)
+  if (!identical(orgdb$pkg, "org.Hs.eg.db"))
+    ref <- c(ref[setdiff(names(ref), c("orgdb", "orgdb_version"))],
+             list(orgdb = orgdb$pkg, orgdb_version = as.character(utils::packageVersion(orgdb$pkg)), organism = orgdb$species))
+  ref
+}
+
 co_read_ids <- function(path, column, label) {
   d <- utils::read.csv(path, check.names = FALSE, stringsAsFactors = FALSE)
   if (!column %in% names(d)) stop(sprintf("OS_MISSING_COLUMN: %s needs '%s'.", label, column), call. = FALSE)
@@ -35,7 +53,7 @@ co_input <- function(a, upstream = NULL) {
        inputs = list(input = a$input, universe = a$universe))
 }
 
-co_validate <- function(x, a) {
+co_validate <- function(x, a, orgdb) {
   if (!length(x$universe)) stop("OS_INVALID_UNIVERSE: no eligible background genes.", call. = FALSE)
   if (!length(x$genes)) stop("OS_EMPTY_DATA: no selected input genes.", call. = FALSE)
   if (!all(x$genes %in% x$universe))
@@ -46,15 +64,15 @@ co_validate <- function(x, a) {
     stop("OS_MISSING_PARAMETER: ontology ALL requires an explicit --pool value.", call. = FALSE)
   if (a$ontology != "ALL" && !is.null(a$pool))
     stop("OS_CONFLICTING_PARAMETERS: --pool is only used for ontology ALL.", call. = FALSE)
-  if (!a[["key-type"]] %in% AnnotationDbi::keytypes(org.Hs.eg.db::org.Hs.eg.db))
-    stop("OS_INVALID_PARAMETER: --key-type is not supported by org.Hs.eg.db.", call. = FALSE)
+  if (!a[["key-type"]] %in% AnnotationDbi::keytypes(orgdb$db))
+    stop(sprintf("OS_INVALID_PARAMETER: --key-type is not supported by %s.", orgdb$pkg), call. = FALSE)
   invisible(TRUE)
 }
 
-co_compute <- function(x, a, coll = NULL) {
-  if (identical(a$database, "custom")) return(co_compute_custom(x, a, coll))
+co_compute <- function(x, a, orgdb, coll = NULL) {
+  if (identical(a$database, "custom")) return(co_compute_custom(x, a, orgdb, coll))
   if (a$database != "GO") stop(os_user_genesets_not_bundled(a$database, "--database custom"), call. = FALSE)
-  ans <- clusterProfiler::enrichGO(gene = x$genes, OrgDb = org.Hs.eg.db::org.Hs.eg.db,
+  ans <- clusterProfiler::enrichGO(gene = x$genes, OrgDb = orgdb$db,
     keyType = a[["key-type"]], ont = a$ontology, pvalueCutoff = 1,
     pAdjustMethod = "BH", universe = x$universe, qvalueCutoff = 1,
     minGSSize = a[["min-size"]], maxGSSize = a[["max-size"]],
@@ -72,13 +90,13 @@ co_compute <- function(x, a, coll = NULL) {
     rel <- co_simplify_relation(raw, simp, sims, cutoff = 0.7, ontology = a$ontology)
     relation <- rel$relation; sim_source <- rel$source
   }
-  mapped <- AnnotationDbi::keys(org.Hs.eg.db::org.Hs.eg.db, keytype = a[["key-type"]])
+  mapped <- AnnotationDbi::keys(orgdb$db, keytype = a[["key-type"]])
   effective_background <- intersect(x$universe, mapped)
   effective_input <- intersect(x$genes, effective_background)
   fam <- co_families(raw, a)
   single <- nrow(fam$table) == 1L
   list(result = ans, raw = raw, simplified = simp, relation = relation, similarity_source = sim_source,
-       families = fam$table, family = fam$row_family, symbols = co_symbols(x, a),
+       families = fam$table, family = fam$row_family, symbols = co_symbols(x, a, orgdb),
        n_candidate = length(x$universe), n_input = length(x$genes),
        n_mapped_background = length(effective_background), n_mapped_input = length(effective_input),
        n_effective_background = if (single) fam$table$n_effective_background else NA_integer_,
@@ -87,7 +105,7 @@ co_compute <- function(x, a, coll = NULL) {
 
 # User-supplied collection: clusterProfiler's generic enricher with TERM2GENE
 # and TERM2NAME (clusterProfiler book, "Universal enrichment analysis").
-co_compute_custom <- function(x, a, coll) {
+co_compute_custom <- function(x, a, orgdb, coll) {
   tg <- os_user_genesets_term2gene(coll)
   ans <- clusterProfiler::enricher(gene = x$genes, pvalueCutoff = 1, pAdjustMethod = "BH", universe = x$universe,
     minGSSize = a[["min-size"]], maxGSSize = a[["max-size"]], qvalueCutoff = 1, gson = NULL,
@@ -100,7 +118,7 @@ co_compute_custom <- function(x, a, coll) {
   effective_input <- intersect(x$genes, effective_background)
   fam <- co_families(raw, a, label = coll$label)
   list(result = ans, raw = raw, simplified = NULL, relation = NULL, similarity_source = NULL,
-       families = fam$table, family = fam$row_family, symbols = co_symbols(x, a),
+       families = fam$table, family = fam$row_family, symbols = co_symbols(x, a, orgdb),
        n_candidate = length(x$universe), n_input = length(x$genes),
        n_mapped_background = length(effective_background), n_mapped_input = length(effective_input),
        n_effective_background = fam$table$n_effective_background, n_effective = fam$table$n_effective_input)
@@ -136,11 +154,11 @@ co_families <- function(raw, a, label = NULL) {
 
 # Symbol mapping supplement (PACK T). enrichit::EXTID2NAME is the mapping
 # function that setReadable uses: first symbol per ID, unmapped IDs kept.
-co_symbols <- function(x, a) {
+co_symbols <- function(x, a, orgdb) {
   kt <- a[["key-type"]]
   if (identical(kt, "SYMBOL"))
     return(data.frame(feature_id = x$genes, symbol = x$genes, mapping = "input is SYMBOL", stringsAsFactors = FALSE))
-  gn <- enrichit::EXTID2NAME(OrgDb = org.Hs.eg.db::org.Hs.eg.db, geneID = x$genes, keytype = kt, toType = "SYMBOL")
+  gn <- enrichit::EXTID2NAME(OrgDb = orgdb$db, geneID = x$genes, keytype = kt, toType = "SYMBOL")
   sym <- unname(gn[match(x$genes, names(gn))])
   status <- ifelse(is.na(sym), "no symbol in OrgDb", ifelse(sym == x$genes, "unmapped: original ID kept", "mapped"))
   data.frame(feature_id = x$genes, symbol = sym, mapping = status, stringsAsFactors = FALSE)

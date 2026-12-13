@@ -1,25 +1,33 @@
 {
-  "schema": "omicstat.module_lock.v1",
+  "schema": "omicstat.module_lock.v2",
   "module": "wgcna-network",
   "module_version": "1.1.0",
-  "files": {
-    "skills/wgcna-network/scripts/run_wgcna_network.R": "85a6871e407831cdbab48ca212fc82854cc6873ecb47a9410be5866cd7eac8fc",
+  "code_hashes": {
+    "skills/wgcna-network/scripts/run_wgcna_network.R": "ed41ea313fd7f4432387f648e79134ee695240665ec4f2cff0c7fd09b1177f40",
     "skills/wgcna-network/scripts/wgcna_network_core.R": "3f1a94cf953d023bfc35984848801de87432743090e8568c6da1fd4ec766e749",
     "skills/wgcna-network/scripts/wgcna_network_qc.R": "d7a81d26214257102d1ee0f9fc85d4ee796f2c9dcfab7142678b0164eb4cdf6b",
     "skills/wgcna-network/scripts/wgcna_network_report.R": "b52c8ebe98e9fd878bf89004aab49394999fb3357d9d3cf137d347be30c17118",
-    "skills/wgcna-network/scripts/calls_registry.json": "b923c4c0866c492c9f90893fe4d70b218e433577c388a4f077ea64f6ce0bd904",
-    "skills/wgcna-network/SKILL.md": "f2ef4e891f779de6bc8fa6f4a4f73c2c61c713857d60a10b851b9901c7fa8e1a",
-    "skills/wgcna-network/references/method-basis.md": "7b56eb309e68934d8f54458373b6180338c643f02ac3506a8e708626538666ef",
-    "skills/wgcna-network/references/options.md": "4646cf429a79b2198ffa66c700fc5167e3ccb680d8195f3ac37f8f721ff28b10",
-    "skills/wgcna-network/references/parameters.md": "19e1ccab5a144fac6a120434abae1bcd3d9c71ff0c1a3fdccf4e383add053fc8",
+    "skills/wgcna-network/scripts/calls_registry.json": "98a7ee83eae344d17e70ec213fa44431b7639c5ac05bbf24413eeb66c20e23c5",
+    "skills/wgcna-network/tests/golden_manifest.csv": "80f405bf97bbe30a4f4c5fa9dc08eae58a5f05f2da25a72e957a86eb4eeff4c6"
+  },
+  "doc_hashes": {
+    "skills/wgcna-network/SKILL.md": "0eb07cb094524b07a9c3b818625043780776269e3828dad12b61de2217bcd001",
+    "skills/wgcna-network/references/method-basis.md": "b87cf4700299da2cadc0d3180c43879e93b16131d0f23b83269a387e269c0e1e",
+    "skills/wgcna-network/references/options.md": "4679c8d6451772b057d7360fa6695267da6fa8aedf33aa0aeeb56ce40308daa3",
+    "skills/wgcna-network/references/parameters.md": "9a4a71886b44fcc679c8ba31eb23c5c254e6c8cc404367ba17a494841caa7398",
     "skills/wgcna-network/references/qc-rules.md": "cc8beacedc132d2781ad8b26f98f12878a124692743ef46e4b3f1564aeb88f3c",
     "skills/wgcna-network/references/reporting-templates.md": "4917f143ce5566d779122e002fce73b1458605defec268d539f679209f5b37fd",
     "skills/wgcna-network/references/troubleshooting.md": "eb97b3f822cd1147cab2bb7afac4ea191e6fb6ef25c2a60262c5acf8298254a8",
     "skills/wgcna-network/tests/fixtures/make_female_liver.R": "b67f77fb35a11068e64bfb16d554733bf0df42069cd88f79964bbbb709399240",
-    "skills/wgcna-network/tests/run_smoke_test.R": "1e883021557c2c2bba72fc3321740a13937c86e11f8268ca04b556b3c07bfe1a",
-    "skills/wgcna-network/tests/golden_manifest.csv": "80f405bf97bbe30a4f4c5fa9dc08eae58a5f05f2da25a72e957a86eb4eeff4c6",
+    "skills/wgcna-network/tests/run_smoke_test.R": "2bae638fadfee5cadf66490834ccc13a78a0b83ead2763f605f9b841455fd2d6",
     "acceptance/exemplars/wgcna-network/PACK.md": "9e8de9e2880526c7b45ff67ebd8109543e6c4b08a7e76cddc24e0fd07796d282"
   },
+  "shared_runtime": {
+    "lane": "R",
+    "fingerprint": "8d763d0600c0add71035c7fbb29ff506e2b0a000822891235f4abc79012d4568",
+    "files": 67
+  },
+  "image_digest": "sha256:16b79c344a57901f34a4c81039da9233578a76da13c1f8f2e4d24a70ff0e421e",
   "packages": {
     "WGCNA": "1.74"
   },

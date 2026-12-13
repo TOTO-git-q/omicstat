@@ -135,6 +135,8 @@ os_engine_capture({
   write_handoff(outdir, run_id = basename(outdir), module = SB_MODULE, module_version = SB_MODULE_VERSION,
                 objects = objects, ecosystem = "neutral",
                 state = list(method = r$method, study_var = args[["study-var"]], batch_var = args$batch %||% "",
+                            # what the surrogate variables protect; deseq2-wald --sv-from-run checks both
+                            study_var_type = args[["study-var-type"]], covariates = as.list(args$covariates),
                             n_sv = if (is.na(r$n.sv)) NULL else as.integer(r$n.sv)),
                 upstream_runs = upstream$upstream_runs %||% character(0))
   outs <- c("tables/corrected_matrix.csv", "tables/batch_report.md", "qc/qc_results.csv", "draft/methods_results.md",

@@ -6,6 +6,7 @@
   "entry": "scripts/run_seurat_integrate.R",
   "version": "1.0.0",
   "qc_prefix": "SI",
+  "primary_package": "Seurat",
   "engine_packages": [
     "Seurat",
     "SeuratObject",
@@ -121,7 +122,7 @@
       "default": "required",
       "source": "explicit required CLI declaration",
       "required": true,
-      "type_label": "RunHarmony|HarmonyIntegration",
+      "type_label": "RunHarmony|HarmonyIntegration|CCAIntegration|RPCAIntegration",
       "role": "scientific"
     },
     {

@@ -95,7 +95,7 @@ def main():
     existing=[json.loads(p.read_text()) for p in (ROOT/'skills').glob('*/module.json')]
     meta={"schema":"omicstat.module.v1","name":module,"lane":lane,"domain":a.domain,
           "entry":f"scripts/run_{pkg}_{part}."+("py" if a.python else "R"),"version":"0.1.0",
-          "qc_prefix":prefix,"engine_packages":[] if pkg=="omicstat" else [package_case(pkg)],"refdata":[],
+          "qc_prefix":prefix,"engine_packages":[] if pkg=="omicstat" else [package_case(pkg)],"primary_package":"omicstat" if pkg=="omicstat" else package_case(pkg),"refdata":[],
           "handoff":{"inputs":[],"outputs":[]},"figure_builders":[],"anchors":"tests/anchors.json",
           "refusals":"tests/refusals.csv","routing":{"order":max([m['routing']['order'] for m in existing],default=-1)+1,"question":a.question},
           "publication":{"rule_category":"universal_hard"},"status":"candidate","status_notes":["owner_seal_freeze","scientific_review_pending"],"inputs":[],

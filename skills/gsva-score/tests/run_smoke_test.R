@@ -340,5 +340,51 @@ ugs_refused(check, rz(ubase, "--gene-sets-provenance", shQuote(ugs$bad_sha), "--
             "OS_REFDATA_MISMATCH", "user: sha256 differing from provenance")
 ugs_refused(check, rz(ubase[1:10], "--gene-sets", shQuote(ugs$low), "--gene-sets-provenance", shQuote(ugs$low_prov), "--feature-id-type", idt,
                       "--outdir", shQuote(file.path(tmp, "user_low"))), "OS_GENE_SET_LOW_OVERLAP", "user: under 10% overlap with the matrix")
+
+# ---- --method ssgsea: first-class single-sample GSEA (ssgseaParam) ----
+ssd <- file.path(tmp, "ssgsea")
+oss <- run(base, "--method", "ssgsea", "--outdir", shQuote(ssd))
+check(oss$status == 0, paste("ssgsea: GBM run", paste(utils::tail(oss$out, 1), collapse = "")))
+if (oss$status == 0) {
+  ssj <- jsonlite::fromJSON(file.path(ssd, "results", "gsva_score_results.json"))
+  ssr <- read_scores(ssd)
+  ssdirect <- function(norm) GSVA::gsva(param = GSVA::ssgseaParam(exprData = gbm_eset, geneSets = brainTxDbSets, assay = NA_character_, annotation = NULL,
+    minSize = 5, maxSize = 500, alpha = 0.25, normalize = norm, checkNA = "auto", use = "everything", ondisk = "auto", verbose = FALSE),
+    verbose = FALSE, BPPARAM = BiocParallel::SerialParam(progressbar = FALSE, RNGseed = 20260925))
+  sse <- ssdirect(TRUE)
+  check(identical(dim(ssr), c(4L, 173L)) && max(abs(Biobase::exprs(sse)[rownames(ssr), colnames(ssr)] - ssr)) < 1e-12,
+        "ssgsea: engine scores equal direct GSVA::ssgseaParam + gsva (alpha 0.25, normalize TRUE)")
+  ssz <- utils::read.csv(file.path(ssd, "tables", "gene_set_sizes.csv"), stringsAsFactors = FALSE)
+  check(identical(as.integer(ssz$n_used_by_gsva), unname(as.integer(GSVA::geneSetSizes(sse)[ssz$term_id]))) && all(ssz$status == "retained"),
+        "ssgsea: per-set sizes equal ssgseaParam's own geneSetSizes()")
+  ssdr <- readLines(file.path(ssd, "draft", "methods_results.md"), warn = FALSE)
+  check(identical(ssj$method, "ssgsea") && is.null(ssj$kcdf) && is.null(ssj$kernel) && ssj$ssgsea_alpha == 0.25 && ssj$n_scored == 4 &&
+          any(grepl("ssGSEA (single-sample GSEA)", ssdr, fixed = TRUE)) && !any(grepl("kcdf", ssdr, fixed = TRUE)) &&
+          any(grepl("ssGSEA returned 4 gene-set score rows", ssdr, fixed = TRUE)),
+        "ssgsea: JSON and Methods name ssGSEA and carry no kernel fields")
+  sshv <- jsonlite::fromJSON(file.path(ssd, "objects", "handoff.json"))
+  check(identical(sshv$state$method, "ssgsea") && identical(sshv$state$kernel_used, "not applicable (ssGSEA)") &&
+          sshv$objects$type[sshv$objects$name == "expression_matrix"] == "expression_matrix", "ssgsea: typed score hand-off records the method")
+  ssn <- file.path(tmp, "ssgsea_raw")
+  osn <- run(base, "--method", "ssgsea", "--ssgsea-normalize", "false", "--ssgsea-alpha", "0.5", "--outdir", shQuote(ssn))
+  ssraw <- if (osn$status == 0) read_scores(ssn) else NULL
+  ssdirect2 <- GSVA::gsva(param = GSVA::ssgseaParam(exprData = gbm_eset, geneSets = brainTxDbSets, assay = NA_character_, annotation = NULL,
+    minSize = 5, maxSize = 500, alpha = 0.5, normalize = FALSE, checkNA = "auto", use = "everything", ondisk = "auto", verbose = FALSE),
+    verbose = FALSE, BPPARAM = BiocParallel::SerialParam(progressbar = FALSE, RNGseed = 20260925))
+  check(osn$status == 0 && max(abs(Biobase::exprs(ssdirect2)[rownames(ssraw), colnames(ssraw)] - ssraw)) < 1e-12 && max(abs(ssraw - ssr)) > 1e-3,
+        "ssgsea: --ssgsea-alpha and --ssgsea-normalize reach ssgseaParam and change the scores")
+  sss <- file.path(tmp, "ssgsea_replay")
+  oso <- run("--spec", shQuote(file.path(ssd, "provenance", "resolved_spec.json")), "--outdir", shQuote(sss))
+  check(oso$status == 0 && sha(file.path(ssd, "tables", "scores.csv")) == sha(file.path(sss, "tables", "scores.csv")), "ssgsea: --spec replay is byte-identical")
+  ssc <- file.path(tmp, "ssgsea_corrected")
+  osc <- run("--from-run", shQuote(corr), "--input-scale", "normalized_array", "--collection", "gsva_brain_txdb_sets", "--method", "ssgsea", "--outdir", shQuote(ssc))
+  sch <- if (osc$status == 0) jsonlite::fromJSON(file.path(ssc, "objects", "handoff.json")) else NULL
+  check(osc$status == 0 && isTRUE(sch$state$batch_corrected_lineage) && sch$objects$type[sch$objects$name == "expression_matrix"] == "batch_corrected_matrix",
+        "ssgsea: scores of a corrected input keep the batch_corrected_matrix type and lineage")
+}
+check(has_code(run(base, "--method", "ssgsea", "--kcdf", "Gaussian", "--outdir", shQuote(file.path(tmp, "ss_kcdf"))), "OS_CONFLICTING_PARAMETERS"), "ssgsea: --kcdf refused")
+check(has_code(run("--input", shQuote(fix$expression), "--input-scale", "counts", "--method", "ssgsea", "--collection", "gsva_brain_txdb_sets",
+                   "--outdir", shQuote(file.path(tmp, "ss_counts"))), "OS_INVALID_PARAMETER"), "ssgsea: counts input refused")
+check(has_code(run(base, "--ssgsea-alpha", "0.5", "--outdir", shQuote(file.path(tmp, "ss_alpha_gsva"))), "OS_CONFLICTING_PARAMETERS"), "gsva: --ssgsea-alpha refused without --method ssgsea")
 check(!file.exists(file.path(tmp, "Rplots.pdf")), "no Rplots.pdf device leak")
 if (length(failures)) quit(status = 1) else cat("SMOKE PASSED\n")

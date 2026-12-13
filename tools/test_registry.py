@@ -28,7 +28,7 @@ class Registry(unittest.TestCase):
         out,_=s.generated();self.assertFalse(any('module_lock.json' in p or '/golden' in p for p in out))
         for p in (s.ROOT/'skills').glob('*/module_lock.json'):
             lock=json.loads(p.read_text())
-            for rel in lock['files']:
+            for rel in list(lock.get('code_hashes',{}))+list(lock.get('doc_hashes',{}))+list(lock.get('files',{})):
                 if rel in out:self.assertEqual((s.ROOT/rel).read_text(),out[rel],rel)
     def test_publication_bytes_preserved(self):
         out,_=s.generated();p='skills/_shared/publication/module_rules_v1.json';self.assertEqual(out[p],(s.ROOT/p).read_text())

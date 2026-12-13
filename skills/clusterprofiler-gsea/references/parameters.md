@@ -12,6 +12,7 @@
 | `--spec` | none | JSON path | replay |
 | `--database` | GO | GO, MSigDB, KEGG, Reactome, custom | registered GO, or custom for a user-supplied `--gene-sets` GMT; MSigDB, KEGG and Reactome are not bundled |
 | `--ontology` | BP | BP, CC, MF, ALL | GO subset |
+| `--organism` | human | human, mouse | human uses org.Hs.eg.db, mouse uses org.Mm.eg.db for GO and the GMT species check; offline KEGG for mouse is not bundled |
 | `--key-type` | ENTREZID | OrgDb key type | matches ranked IDs |
 | `--min-size` | 10 | positive integer | CP-GSEA method limit |
 | `--max-size` | 500 | positive integer | CP-GSEA method limit |

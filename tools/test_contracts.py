@@ -21,6 +21,24 @@ class Contracts(unittest.TestCase):
             self.assertEqual(package_inventory.declared(root,'other-test'),{})
             (root/'acceptance/requests/r.json').write_text(json.dumps({'modules':['abc-test'],'image_candidate':'env/candidates/missing'}))
             self.assertEqual(package_inventory.declared(root,'abc-test'),{})
+    def test_primary_package_is_declared_not_guessed(self):
+        inv={'omicstat':'omicstat','celda':'celda','spatial':'spatial'}
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td);check=lambda m:lc.primary_package_problems(root,m,inv)
+            base={'name':'decontx-ambient','status':'accepted','engine_packages':['celda']}
+            self.assertEqual(check(dict(base,primary_package='celda')),[])
+            self.assertEqual(check(base),['primary_package is not declared'])
+            spatial={'name':'spatial-deconv','status':'accepted','engine_packages':['spacexr'],'primary_package':'spatial'}
+            self.assertIn('primary_package spatial is not listed in engine_packages',check(spatial))
+            cand=dict(spatial,primary_package='spacexr',status='candidate',lane_image='omicstat-r:t1')
+            self.assertEqual(len(check(cand)),1)
+            (root/'env/candidates/t1').mkdir(parents=True)
+            (root/'env/candidates/t1/r_addons_lock.csv').write_text('package,version\nspacexr,1.4.0\n')
+            self.assertEqual(check(cand),[])
+            self.assertEqual(len(check(dict(cand,status='accepted'))),1)
+            self.assertTrue(check({'name':'omicstat-x','primary_package':'limma','engine_packages':['limma']}))
+            self.assertTrue(check({'name':'limma-x','primary_package':'omicstat','engine_packages':['limma']}))
+            self.assertEqual(check({'name':'omicstat-x','primary_package':'omicstat','engine_packages':[]}),[])
     def test_calls_required(self):
         s=lc.load(lc.SCHEMAS/'calls_registry.v1.schema.json')
         d={'module':'omicstat-test','module_version':'1','package_versions':{},'calls':[{'fn':'stats::lm','args':{'formula':{'value':'y~x','source':'user_required','pack':'C','function_default':''}}}]}

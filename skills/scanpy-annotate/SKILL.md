@@ -1,40 +1,44 @@
 ---
 name: scanpy-annotate
-description: "Name AnnData clusters descriptively using a user marker panel and label map. Triggers: marker-panel annotation, cluster naming, cell type naming."
+description: Name clusters descriptively from a user-supplied marker panel and explicit label map, leaving unassigned clusters unresolved.
+modality: [scrnaseq]
+lane: py
+empirical_hits: 17
 ---
+## When to Use / Do Not Use
+- Use: a clustered AnnData object and a marker panel (JSON of types, genes, lineage and order).
+- Use: an explicit cluster-to-label map (`--label-map`); unmapped clusters keep the unresolved label.
+- Do not use: reference-based annotation (use `singler-annotate`) or model-based transfer (use `scanvi-annotate`).
+- Do not use: labels as validated identities; the panel gives descriptive names only.
 
-# scanpy-annotate
+## Canonical Pipeline Position
+`scanpy-cluster` --(AnnData)--> **scanpy-annotate** --(AnnData)--> (none)
+Pipelines: `CP-001-scrnaseq-core/scverse`
 
-## Inputs
-Use a verified scverse run with raw counts and existing UMAP. Provide --from-run.
+## Key Parameters & Empirical Defaults
+| Flag | Default | Empirical consensus | Guidance |
+|---|---|---|---|
+| `--cluster-col` | required | - | cluster column to name |
+| `--marker-panel` | required | - | JSON mapping type to genes, lineage and integer order |
+| `--label-map` | none | - | JSON mapping cluster to panel name or the unresolved label |
+| `--unresolved-label` | required | - | explicit label for unassigned clusters |
+| `--expression-layer` | required | - | log expression layer for panel means |
+| `--top-n` | 15 | - | evidence genes listed per cluster |
 
-## Choosing judgement options
-Before selecting thresholds, cell lists, marker panels, naming maps, neighbour counts, density parameters or display caps, call `reference_advise(module="scanpy-annotate", ...)` and `reference_search`. If evidence is absent, show the worked example and obtain a user decision. No data-derived cutoffs are defaults.
+## Minimal Calling Example
+```json
+{"module": "scanpy-annotate", "engine": "container", "args": {"cluster-col": "cluster", "marker-panel": "/workspace/data/marker_panel.json", "unresolved-label": "Unresolved", "expression-layer": "logcounts"}}
+```
+Also pass the shared flags from-run, species, annotation, sample-col and counts-layer; they are not in this module's own flag declarations.
 
-`--label-style halo` (default `plain`) only changes how embedding labels are drawn: a white halo behind each name and deterministic label spacing with a thin leader when a label moves. It is a rendering choice, not a scientific judgement, and needs no reference consultation.
+## Guardrails & Refusals
+- `OS_MISSING_PARAMETER`: no upstream run is supplied.
+- `OS_INVALID_INPUT`: a panel type lacks genes, lineage or an integer order, or the label map names unknown panel types.
+- `OS_TOO_MANY_CATEGORIES`: the panel exceeds the shared palette and colours are not all supplied.
+- Trap: treating the panel winner as a cell identity; unsupported clusters must stay unresolved.
 
-## Run
-`python scripts/run_scanpy_annotate.py --help`
-
-## Outputs
-Native AnnData, descriptive CSV tables, figure request, QC, handoff, provenance and Methods draft. Run the shared R renderer for publication figures.
-
-## Scientific limits
-Names are descriptive. Unresolved clusters stay in the object. Cleaning, balanced cell lists and ingest are display/curation only. Never use curated cells for proportions, pseudobulk, markers or DE: the handoff and embedded state record `display_only: true`. A figure drawing cap only samples figure data, never analysis objects or downstream tables.
-
-## QC
-Read triggered rules and their denominator before interpretation; locked version mismatches block the draft.
-
-## Handoff
-Stay in the scverse front end. Input hashes and chain state are checked. Retained-cell lists require explicit --cell-list on a rerun.
-
-## User-supplied gene sets
-
-omicstat never bundles or downloads KEGG, PanglaoDB, MSigDB or similar gene sets. A local file that the user obtained (for example with the web app's public-data tool, or KEGG pathways from the KEGG REST API under its academic terms) runs through `--marker-panel` declared with `--gene-sets-provenance` (or `--gene-sets-source`, `--gene-sets-version` and `--gene-sets-id-type`), using the unchanged panel-mean computation. Give `--gene-sets-provenance <json>` (written by the download tool), or without it `--gene-sets-source`, `--gene-sets-version` and `--gene-sets-id-type` explicitly: these are never guessed. Optional: `--gene-sets-species`, `--gene-sets-name`, `--gene-sets-terms`. The analysis key type is `--feature-id-type`.
-
-`python scripts/run_scanpy_annotate.py --from-run cluster_run ... --marker-panel panglao_panel.json --gene-sets-provenance panglao_panel.provenance.json --feature-id-type SYMBOL --outdir run`
-
-The file's SHA-256 is computed at run time and must equal the provenance `sha256` (`OS_REFDATA_MISMATCH` otherwise). A GMT must be tab-separated with a term ID, a description and at least one gene per line (`OS_INVALID_INPUT`). The gene-set identifier type must equal the analysis key type; identifiers are never converted (`OS_GENE_SET_ID_MISMATCH`). Species is compared with `--species` (`OS_GENE_SET_SPECIES_MISMATCH`). Fewer than 10% of the unique set genes present in the analysed features is refused as a probable identifier error (`OS_GENE_SET_LOW_OVERLAP`). The KEGG term-ID exclusion applies to bundled/registered collections only, never to user files. The record (name, source, release, retrieval time, URLs, terms, ID type, species, SHA-256, overlap, "user-supplied, not bundled with omicstat") is written to `provenance/user_gene_sets.json` and `provenance/provenance.json`, and one Methods sentence states it. The user is responsible for the terms of use of the file.
-
-## References
-See references/options.md, parameters.md, method-basis.md, qc-rules.md, reporting-templates.md and troubleshooting.md.
+## Outputs & Figures
+- `tables/cluster_annotation.csv`: label and evidence genes per cluster.
+- `tables/cell_metadata.csv`: per-cell metadata with the new label column.
+- `objects/adata.h5ad` and `objects/handoff.json`: annotated AnnData and its handoff record.
+- `qc/qc_results.csv`: QC rule results.

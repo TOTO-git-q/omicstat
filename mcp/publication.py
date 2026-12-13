@@ -11,23 +11,33 @@ from __future__ import annotations
 
 import copy
 import csv
-import datetime as dt
 from decimal import Decimal, InvalidOperation
-import fnmatch
 import hashlib
 import json
-import math
 import mimetypes
 import os
 import re
 import subprocess
 import uuid
-from contextlib import contextmanager
-import threading
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import package_identity
+import sys
+
+# Engine images load this file by path with only mcp/ on sys.path.  The kernel
+# package lives one level up and its finalizer-facing modules are stdlib only.
+_SUITE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _SUITE_ROOT not in sys.path:
+    sys.path.insert(0, _SUITE_ROOT)
+# --- omicstat_core re-exports
+from omicstat_core.store import RunStore  # noqa: E402
+from omicstat_core import review as _review  # noqa: E402
+from omicstat_core.review import REVIEW_VERSION, finding, _accepted_human_decision, _status, _png_dimensions, _caption_evidence, _expectation_matches, automated_publication_checks  # noqa: E402,F401
+from omicstat_core.artifacts import MANIFEST_REL, REVIEW_REL, INDEX_REL, OUTLINE_REL, VALUE_MAP_REL, EVIDENCE_SNAPSHOT_DIR, COMMIT_FAILURE_REL, COMMIT_MARKER_REL, INTEGRITY_EXCLUSIONS, PUBLICATION_DYNAMIC, _PUBLICATION_DYNAMIC_CANONICAL, _canonical_relative_path, _is_dynamic_relative_path  # noqa: E402,F401
+from omicstat_core import contract as _contract  # noqa: E402
+from omicstat_core.contract import _CONTRACT_PLACEHOLDERS, _meaningful_contract_value, _semantic_declaration_errors, _study_contract_semantic_errors, _legacy_semantic_declarations  # noqa: E402,F401
+from omicstat_core.artifacts import FIGURE_EXT, TEXT_EXT, CORE_EFFECT_COLUMNS, utc_now, json_safe, _read_json, _native_path, _atomic_write_text, _atomic_write_bytes, sha256_file, _is_link_or_reparse, _has_link_or_reparse_component, safe_join_under, _normalize_category, classify_artifact, safe_walk_under, _iter_files, collect_file_records, _flatten_strings, collect_input_records, _truth, _severity, scan_qc, find_effect_table_candidates  # noqa: E402,F401
 
 try:
     import jsonschema
@@ -42,7 +52,6 @@ SCHEMA_DIR = os.path.join(SHARED, "schemas")
 RULE_DIR = os.path.join(SHARED, "publication")
 
 STUDY_CONTRACT_VERSION = "omicstat.study-contract.v1"
-REVIEW_VERSION = "omicstat.publication-review.v1"
 MANIFEST_VERSION = "omicstat.publication-manifest.v1"
 ARTIFACT_INDEX_VERSION = "omicstat.artifact-index.v1"
 STATUS_VALUES = (
@@ -51,147 +60,6 @@ STATUS_VALUES = (
     "review_required",
     "ready_for_manuscript_integration",
 )
-MANIFEST_REL = "provenance/publication_manifest.json"
-REVIEW_REL = "publication/review.json"
-INDEX_REL = "publication/artifact_index.json"
-OUTLINE_REL = "publication/results_outline.md"
-VALUE_MAP_REL = "publication/value_map.json"
-EVIDENCE_SNAPSHOT_DIR = "publication/evidence-snapshots"
-COMMIT_FAILURE_REL = "publication/commit_failure.json"
-COMMIT_MARKER_REL = "publication/commit.json"
-INTEGRITY_EXCLUSIONS = [MANIFEST_REL]
-PUBLICATION_DYNAMIC = {MANIFEST_REL, REVIEW_REL, INDEX_REL, OUTLINE_REL, VALUE_MAP_REL}
-_REGISTRY_LOCKS: Dict[str, threading.Lock] = {}
-_REGISTRY_LOCKS_GUARD = threading.Lock()
-
-# These files are rewritten by finalization.  Evidence may not point at them,
-# including through Windows spelling aliases (case, slash, dot/space) or a
-# filesystem alias.  Use a platform-independent canonical spelling here: a
-# manifest made on Linux must remain safe when opened on Windows.
-_PUBLICATION_DYNAMIC_CANONICAL = {
-    path.casefold() for path in PUBLICATION_DYNAMIC
-}
-_CONTRACT_PLACEHOLDERS = {
-    "", "-", "_", "n/a", "na", "none", "null", "unknown", "unavailable",
-    "unspecified", "tbd", "todo", "default", "placeholder", "not applicable",
-}
-
-FIGURE_EXT = {".png", ".pdf", ".jpg", ".jpeg", ".svg", ".tif", ".tiff", ".eps"}
-TEXT_EXT = {".md", ".csv", ".txt", ".json", ".yml", ".yaml", ".tsv"}
-CORE_EFFECT_COLUMNS = {
-    "term", "level", "analysis_id", "effect_type", "estimate", "ci_low",
-    "ci_high", "ci_level", "p_value", "p_adjusted", "p_adj_method",
-    "n_unweighted", "n_events", "design_df", "weighted", "stratum_var",
-    "stratum", "test_name", "model_spec_hash", "notes",
-}
-
-
-def utc_now() -> str:
-    return dt.datetime.now(dt.timezone.utc).isoformat().replace("+00:00", "Z")
-
-
-def json_safe(
-    value: Any,
-    warnings: Optional[List[Dict[str, str]]] = None,
-    path: str = "$",
-) -> Any:
-    """Return a strictly JSON-safe copy and optionally record lossy coercions."""
-    if isinstance(value, str):
-        normalized = re.sub(r"[\ud800-\udfff]", "\ufffd", value)
-        if normalized != value and warnings is not None:
-            warnings.append({
-                "code": "OS_JSON_INVALID_UNICODE",
-                "path": path,
-                "message": "unpaired Unicode surrogate was replaced with U+FFFD",
-            })
-        return normalized
-    if isinstance(value, float) and not math.isfinite(value):
-        if warnings is not None:
-            warnings.append({
-                "code": "OS_JSON_NONFINITE",
-                "path": path,
-                "message": "non-finite numeric value was serialized as null",
-            })
-        return None
-    if value is None or isinstance(value, (int, float, bool)):
-        return value
-    if isinstance(value, dict):
-        result = {}
-        original_keys = {}
-        for key, child in value.items():
-            raw_key = str(key)
-            safe_key = json_safe(raw_key, warnings, "%s/<key>" % path)
-            if safe_key in result and warnings is not None:
-                warnings.append({
-                    "code": "OS_JSON_KEY_COLLISION", "path": path,
-                    "message": "distinct keys normalize to the same JSON key",
-                    "keys": [original_keys[safe_key], raw_key],
-                })
-            original_keys[safe_key] = raw_key
-            result[safe_key] = json_safe(child, warnings, "%s/%s" % (path, safe_key))
-        return result
-    if isinstance(value, (list, tuple, set)):
-        return [json_safe(v, warnings, "%s/%d" % (path, i)) for i, v in enumerate(value)]
-    return str(value)
-
-
-def _read_json(path: str) -> Dict[str, Any]:
-    with open(_native_path(path), encoding="utf-8") as fh:
-        data = json.load(fh)
-    if not isinstance(data, dict):
-        raise ValueError("expected a JSON object in " + path)
-    return data
-
-
-def _native_path(path: str) -> str:
-    """Use the extended Windows form only at the filesystem boundary.
-
-    A publication artifact may combine a caller temporary directory, run UUID,
-    content-addressed evidence filename, and atomic suffix.  That legitimate
-    nesting can exceed legacy MAX_PATH even after every component passed the
-    safe-path checks.  Stored manifest paths remain portable strings.
-    """
-    if os.name != "nt":
-        return path
-    absolute = os.path.abspath(path)
-    if absolute.startswith("\\\\?\\"):
-        return absolute
-    if absolute.startswith("\\\\"):
-        return "\\\\?\\UNC\\" + absolute[2:]
-    return "\\\\?\\" + absolute
-
-
-def _atomic_write_text(path: str, text: str) -> None:
-    native_path = _native_path(path)
-    os.makedirs(os.path.dirname(native_path), exist_ok=True)
-    temporary = "%s.tmp-%s" % (native_path, uuid.uuid4().hex)
-    try:
-        with open(temporary, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(text)
-        os.replace(temporary, native_path)
-    finally:
-        if os.path.exists(temporary):
-            try:
-                os.remove(temporary)
-            except OSError:
-                pass
-
-
-def _atomic_write_bytes(path: str, content: bytes) -> None:
-    """Restore an exact prior manifest/registry byte stream during rollback."""
-    native_path = _native_path(path)
-    os.makedirs(os.path.dirname(native_path), exist_ok=True)
-    temporary = "%s.tmp-%s" % (native_path, uuid.uuid4().hex)
-    try:
-        with open(temporary, "wb") as fh:
-            fh.write(content)
-        os.replace(temporary, native_path)
-    finally:
-        if os.path.exists(temporary):
-            try:
-                os.remove(temporary)
-            except OSError:
-                pass
 
 
 def write_json(path: str, value: Any) -> None:
@@ -229,16 +97,10 @@ def validate_instance(instance: Any, schema_name: str) -> List[str]:
     return rendered
 
 
-def _canonical_relative_path(value: str) -> str:
-    """Canonical, case-insensitive relative spelling for identity checks."""
-    normalized = os.path.normpath(value.replace("\\", "/")).replace("\\", "/")
-    # Windows aliases a trailing dot/space to the same path.  Treat those as
-    # aliases everywhere, rather than allowing a cross-platform false-ready.
-    return "/".join(part.rstrip(". ") for part in normalized.split("/")).casefold()
-
-
-def _is_dynamic_relative_path(value: Any) -> bool:
-    return isinstance(value, str) and _canonical_relative_path(value) in _PUBLICATION_DYNAMIC_CANONICAL
+def normalize_study_contract(contract: Optional[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], List[str]]:
+    """Normalize a StudyContract (clinical or omics-native profile) and validate it."""
+    return _contract.normalize_study_contract(
+        contract, validate=lambda value: validate_instance(value, "study_contract"))
 
 
 def _is_dynamic_evidence_path(outdir: str, location: str) -> bool:
@@ -265,187 +127,6 @@ def _is_dynamic_evidence_path(outdir: str, location: str) -> bool:
         except OSError:
             continue
     return False
-
-
-def _meaningful_contract_value(value: Any) -> bool:
-    """Whether a declaration contains a semantic, non-placeholder string.
-
-    Numbers, booleans, nulls, and containers made solely from those values do
-    not identify a study construct.  Rich real-world declarations remain
-    supported: identifier strings, definitions, estimands, and variable
-    descriptions may be nested with numeric metadata.
-    """
-    if isinstance(value, str):
-        text = value.strip()
-        # Compare whole phrases after folding case, whitespace, and benign
-        # punctuation.  This rejects ``Not specified``, ``N/A``, ``T.B.C.``,
-        # etc., without rejecting a real sentence that merely contains one of
-        # those words in meaningful context.
-        phrase = re.sub(r"[^a-z0-9]+", " ", text.casefold()).strip()
-        phrase_placeholders = {
-            "not specified", "not available", "not provided", "not applicable",
-            "not known", "not determined", "not reported", "not collected",
-            "to be confirmed", "to be determined", "tbc", "t b c", "tbd", "t b d", "unknown",
-            "na", "n a", "available", "provided", "applicable", "specified",
-            "not stated", "not disclosed", "not documented", "not defined",
-            "to be decided", "tba", "t b a", "pending", "not yet specified",
-        }
-        if (not text or text.casefold() in _CONTRACT_PLACEHOLDERS
-                or phrase in phrase_placeholders):
-            return False
-        return re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", text) is None
-    if isinstance(value, dict):
-        return bool(value) and any(
-            isinstance(key, str) and key.strip() and _meaningful_contract_value(child)
-            for key, child in value.items()
-        )
-    if isinstance(value, (list, tuple)):
-        return bool(value) and any(_meaningful_contract_value(child) for child in value)
-    return False
-
-
-def _semantic_declaration_errors(contract: Dict[str, Any]) -> List[str]:
-    """Require typed study semantics for a contract that may become ready.
-
-    The historical free-form contract is deliberately still schema-compatible:
-    callers need not break merely to obtain a ``needs_input`` review.  It is
-    not, however, a sufficient ready boundary.  These explicit fields prevent
-    arbitrary nested prose from impersonating population, estimand, timing, or
-    analytical-policy declarations.
-    """
-    declarations = contract.get("semantic_declarations")
-    if not isinstance(declarations, dict):
-        return ["/semantic_declarations: field-specific declarations are required before ready status"]
-    expected = {
-        "study_design": ("design_type",),
-        "population": ("definition",),
-        "estimand": ("measure", "target"),
-        "exposure": ("variable_or_intervention",),
-        "comparator": ("definition",),
-        "missing_data": ("strategy",),
-        "multiplicity": ("strategy",),
-    }
-    errors: List[str] = []
-    for section, keys in expected.items():
-        value = declarations.get(section)
-        if not isinstance(value, dict):
-            errors.append("/semantic_declarations/%s: typed declaration is required" % section)
-            continue
-        for key in keys:
-            if not _meaningful_contract_value(value.get(key)):
-                errors.append("/semantic_declarations/%s/%s: requires a non-placeholder value" % (section, key))
-    outcomes = declarations.get("outcomes")
-    if not isinstance(outcomes, list) or not outcomes:
-        errors.append("/semantic_declarations/outcomes: at least one typed outcome is required")
-    else:
-        for index, outcome in enumerate(outcomes):
-            if not isinstance(outcome, dict):
-                errors.append("/semantic_declarations/outcomes/%d: typed outcome is required" % index)
-                continue
-            for key in ("identity", "timing"):
-                if not _meaningful_contract_value(outcome.get(key)):
-                    errors.append("/semantic_declarations/outcomes/%d/%s: requires a non-placeholder value" % (index, key))
-    return errors
-
-
-def _study_contract_semantic_errors(contract: Dict[str, Any]) -> List[str]:
-    """Enforce semantic content beyond JSON-schema shape validation."""
-    errors: List[str] = []
-    declared = (
-        "study_design", "analysis_population", "estimand", "exposure_or_intervention",
-        "comparator", "missing_data", "multiplicity",
-    )
-    for field in declared:
-        if field in contract and not _meaningful_contract_value(contract[field]):
-            errors.append("/%s: requires a non-placeholder semantic declaration" % field)
-    for field in ("covariates", "analysis_sets"):
-        values = contract.get(field)
-        if isinstance(values, list):
-            for index, value in enumerate(values):
-                if not _meaningful_contract_value(value):
-                    errors.append("/%s/%d: requires a non-placeholder semantic declaration" % (field, index))
-    outcomes = contract.get("outcomes")
-    if isinstance(outcomes, list):
-        for index, outcome in enumerate(outcomes):
-            if not isinstance(outcome, dict):
-                continue
-            identity = [outcome.get(key) for key in ("name", "definition") if key in outcome]
-            timing = [outcome.get(key) for key in ("timepoint", "time_horizon") if key in outcome]
-            if identity and not any(_meaningful_contract_value(value) for value in identity):
-                errors.append("/outcomes/%d: name or definition must be semantically meaningful" % index)
-            if timing and not any(_meaningful_contract_value(value) for value in timing):
-                errors.append("/outcomes/%d: timepoint or time_horizon must be semantically meaningful" % index)
-    return errors + _semantic_declaration_errors(contract)
-
-
-def _legacy_semantic_declarations(contract: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Adapt established descriptive v1 calls only when their named fields suffice."""
-    def pick(value: Any, keys: Sequence[str]) -> Optional[str]:
-        values = [value] if isinstance(value, str) else [value.get(key) for key in keys] if isinstance(value, dict) else []
-        return next((str(item).strip() for item in values if _meaningful_contract_value(item)), None)
-    population = pick(contract.get("analysis_population"), ("population", "definition", "description", "cohort_id", "eligibility"))
-    measure = pick(contract.get("estimand"), ("measure", "summary_measure", "effect_measure"))
-    target = pick(contract.get("estimand"), ("target", "definition", "timepoint", "time_horizon"))
-    exposure = pick(contract.get("exposure_or_intervention"), ("variable_or_intervention", "variable", "name", "definition"))
-    comparator = pick(contract.get("comparator"), ("definition", "variable", "name"))
-    missing = pick(contract.get("missing_data"), ("strategy", "method", "definition"))
-    multiplicity = pick(contract.get("multiplicity"), ("strategy", "method", "definition"))
-    design = pick(contract.get("study_design"), ("design_type", "type", "definition"))
-    outcomes = []
-    for outcome in contract.get("outcomes", []) if isinstance(contract.get("outcomes"), list) else []:
-        identity = pick(outcome, ("identity", "name", "definition"))
-        timing = pick(outcome, ("timing", "timepoint", "time_horizon"))
-        if identity and timing:
-            outcomes.append({"identity": identity, "timing": timing})
-    if not all((design, population, measure, target, exposure, comparator, missing, multiplicity, outcomes)):
-        return None
-    return {
-        "study_design": {"design_type": design}, "population": {"definition": population},
-        "estimand": {"measure": measure, "target": target},
-        "exposure": {"variable_or_intervention": exposure}, "comparator": {"definition": comparator},
-        "outcomes": outcomes, "missing_data": {"strategy": missing},
-        "multiplicity": {"strategy": multiplicity},
-    }
-
-
-def normalize_study_contract(contract: Optional[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], List[str]]:
-    if contract is None:
-        return None, []
-    if not isinstance(contract, dict):
-        return None, ["$: study_contract must be an object"]
-    def normalize_strings(value: Any) -> Any:
-        if isinstance(value, str):
-            return value.strip()
-        if isinstance(value, list):
-            return [normalize_strings(item) for item in value]
-        if isinstance(value, dict):
-            return {key: normalize_strings(item) for key, item in value.items()}
-        return copy.deepcopy(value)
-
-    normalized = normalize_strings(contract)
-    normalized.setdefault("schema_version", STUDY_CONTRACT_VERSION)
-    if "semantic_declarations" not in normalized:
-        adapted = _legacy_semantic_declarations(normalized)
-        if adapted is not None:
-            normalized["semantic_declarations"] = adapted
-    return normalized, (validate_instance(normalized, "study_contract")
-                        + _study_contract_semantic_errors(normalized))
-
-
-def sha256_file(path: str, chunk_size: int = 1024 * 1024) -> str:
-    digest = hashlib.sha256()
-    # Keep portable paths in manifests, but use the same Windows long-path
-    # spelling for every filesystem observation as the atomic writer.  A deep
-    # run directory can otherwise write a closed snapshot through ``\\?\``
-    # and immediately misreport that same snapshot as absent through its
-    # legacy spelling.
-    with open(_native_path(path), "rb") as fh:
-        while True:
-            chunk = fh.read(chunk_size)
-            if not chunk:
-                break
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _evidence_snapshot_path(outdir: str, digest: str) -> str:
@@ -570,6 +251,10 @@ def _expected_code_inventory(entry_path: str) -> List[Dict[str, str]]:
         os.path.join(SHARED, "scripts", "validate_effect_table_cli.R"),
         os.path.join(SHARED, "scripts", "effect_table.R"),
     }
+    # The MCP facade also executes the seal verifier and the kernel package.
+    paths.add(os.path.join(SUITE, "mcp", "module_seal.py"))
+    kernel = os.path.join(SUITE, "omicstat_core")
+    paths.update(os.path.join(kernel, name) for name in os.listdir(kernel) if name.endswith(".py"))
     for root in roots:
         if _has_link_or_reparse_component(root):
             raise ValueError("reparse component in executable code root")
@@ -878,328 +563,6 @@ def normalize_provenance(software_versions: Any, engine: str) -> Tuple[Dict[str,
         if not python_engine.get("packages"):
             gaps.append("python_engine.packages")
     return normalized, gaps
-
-
-def _is_link_or_reparse(path: str) -> bool:
-    """Do not follow symlinks, Windows junctions, or any reparse point."""
-    try:
-        stat = os.lstat(_native_path(path))
-    except OSError:
-        return False
-    return os.path.islink(_native_path(path)) or bool(getattr(stat, "st_file_attributes", 0) & 0x400)
-
-
-def _has_link_or_reparse_component(path: str) -> bool:
-    path = os.path.abspath(path)
-    drive, tail = os.path.splitdrive(path)
-    current = drive + os.sep if drive else os.sep
-    for component in tail.replace("/", "\\").split("\\"):
-        if not component:
-            continue
-        current = os.path.join(current, component)
-        if os.path.lexists(_native_path(current)) and _is_link_or_reparse(current):
-            return True
-    return False
-
-
-def safe_join_under(root: str, relative: str, *, require_exists: bool = False) -> str:
-    """Join a relative artifact path without following link/reparse components."""
-    if not isinstance(relative, str) or not relative or os.path.isabs(relative):
-        raise ValueError("unsafe relative path")
-    normalized = relative.replace("\\", "/")
-    parts = normalized.split("/")
-    if any(part in {"", ".", ".."} for part in parts):
-        raise ValueError("unsafe relative path: %r" % relative)
-    root = os.path.abspath(root)
-    if not os.path.isdir(_native_path(root)) or _is_link_or_reparse(root):
-        raise ValueError("unsafe root")
-    candidate = root
-    for part in parts:
-        candidate = os.path.join(candidate, part)
-        if os.path.lexists(_native_path(candidate)) and _is_link_or_reparse(candidate):
-            raise ValueError("link/reparse path refused: %s" % relative)
-    parent_real = os.path.realpath(os.path.dirname(candidate))
-    root_real = os.path.realpath(root)
-    if os.path.commonpath([os.path.normcase(parent_real), os.path.normcase(root_real)]) != os.path.normcase(root_real):
-        raise ValueError("path escapes root: %s" % relative)
-    if require_exists and not os.path.exists(_native_path(candidate)):
-        raise ValueError("missing path: %s" % relative)
-    return candidate
-
-
-def _normalize_category(category: str) -> str:
-    normalized = str(category or "other").strip().lower()
-    if normalized in {"narrative", "report", "reports"}:
-        return "draft"
-    if normalized in {
-        "tables", "figures", "draft", "qc", "provenance", "publication",
-        "machine", "other",
-    }:
-        return normalized
-    return "other"
-
-
-def classify_artifact(relpath: str, aliases: Optional[Dict[str, str]] = None) -> str:
-    normalized_path = relpath.replace("\\", "/")
-    parts = normalized_path.split("/")
-    name = parts[-1].lower()
-    first = parts[0].lower() if len(parts) > 1 else ""
-    for pattern, target in (aliases or {}).items():
-        pattern = str(pattern).replace("\\", "/").lower()
-        if (fnmatch.fnmatch(normalized_path.lower(), pattern)
-                or fnmatch.fnmatch(name, pattern)
-                or fnmatch.fnmatch(first, pattern)):
-            return _normalize_category(target)
-    if first in {"tables", "figures", "qc", "provenance", "publication", "machine"}:
-        return first
-    if first == "figure_data":
-        # Python lane (ENGINEERING_PLAN 10.5): data + request the R render step
-        # draws from -- machine input of a figure, never a result table.
-        return "machine"
-    if first in {"draft", "report"}:
-        return "draft"
-    stem, ext = os.path.splitext(name)
-    if ext in FIGURE_EXT:
-        return "figures"
-    if "qc" in re.split(r"[._-]", stem) or "warning" in stem or "guard" in stem:
-        return "qc"
-    if any(token in stem for token in ("session", "provenance", "manifest", "spec_used")):
-        return "provenance"
-    if any(token in stem for token in ("draft", "methods", "results", "legend", "caption")):
-        return "draft"
-    if ext in {".json", ".rds", ".rda"}:
-        return "machine"
-    if ext in {".csv", ".md", ".txt", ".docx", ".tsv", ".xlsx"}:
-        return "tables"
-    return "other"
-
-
-def safe_walk_under(outdir: str) -> Tuple[List[Tuple[str, str]], List[str]]:
-    """Enumerate only ordinary files below ``outdir`` without following redirects.
-
-    This is deliberately the one walker used by publication and server scans.
-    A link, junction, or reparse point is evidence of an unsafe output tree,
-    never a silently skipped directory.
-    """
-    root = os.path.abspath(outdir)
-    if not os.path.isdir(_native_path(root)) or _has_link_or_reparse_component(root):
-        return [], ["unsafe output root: " + root]
-    root_real = os.path.realpath(root)
-    files: List[Tuple[str, str]] = []
-    errors: List[str] = []
-    pending = [root]
-    while pending:
-        current = pending.pop()
-        try:
-            entries = sorted(list(os.scandir(_native_path(current))), key=lambda entry: entry.name)
-        except OSError as exc:
-            errors.append("unreadable artifact directory: %s: %s" % (os.path.relpath(current, root), exc))
-            continue
-        for entry in entries:
-            # Keep portable paths for relative-path and manifest processing;
-            # entry metadata was obtained through the native directory handle.
-            full = os.path.join(current, entry.name)
-            rel = os.path.relpath(full, root).replace("\\", "/")
-            if _is_link_or_reparse(full):
-                errors.append("unsafe link/reparse artifact: " + rel)
-                continue
-            try:
-                real = os.path.realpath(full)
-                if os.path.commonpath([os.path.normcase(real), os.path.normcase(root_real)]) != os.path.normcase(root_real):
-                    errors.append("artifact escapes output root: " + rel)
-                    continue
-                if entry.is_dir(follow_symlinks=False):
-                    pending.append(full)
-                elif entry.is_file(follow_symlinks=False):
-                    files.append((rel, full))
-            except OSError as exc:
-                errors.append("unreadable artifact: %s: %s" % (rel, exc))
-    return files, errors
-
-
-def _iter_files(outdir: str) -> Iterable[Tuple[str, str]]:
-    # Compatibility iterator for established callers. Callers needing blocking
-    # evidence use ``collect_file_records`` / ``safe_walk_under`` directly.
-    return iter(safe_walk_under(outdir)[0])
-
-
-def collect_file_records(
-    outdir: str,
-    exclusions: Sequence[str] = (),
-    aliases: Optional[Dict[str, str]] = None,
-) -> Tuple[List[Dict[str, Any]], List[str]]:
-    excluded = {p.replace("\\", "/") for p in exclusions}
-    records: List[Dict[str, Any]] = []
-    errors: List[str] = []
-    walked, walk_errors = safe_walk_under(outdir)
-    errors.extend(walk_errors)
-    for rel, full in walked:
-        if rel in excluded or ".tmp-" in os.path.basename(rel):
-            continue
-        try:
-            records.append({
-                "path": rel,
-                "bytes": os.path.getsize(_native_path(full)),
-                "sha256": sha256_file(full),
-                "category": classify_artifact(rel, aliases),
-                "media_type": mimetypes.guess_type(full)[0] or "application/octet-stream",
-            })
-        except OSError as exc:
-            errors.append("%s: %s" % (rel, exc))
-    return records, errors
-
-
-def _flatten_strings(value: Any) -> Iterable[str]:
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for child in value.values():
-            yield from _flatten_strings(child)
-    elif isinstance(value, (list, tuple)):
-        for child in value:
-            yield from _flatten_strings(child)
-
-
-def collect_input_records(args: Dict[str, Any], base: str,
-                          allowed_roots: Optional[Sequence[str]] = None) -> Tuple[List[Dict[str, Any]], List[str]]:
-    seen = set()
-    records = []
-    errors = []
-    roots = [os.path.realpath(os.path.abspath(root)) for root in (allowed_roots or [base])]
-    for value in _flatten_strings(args):
-        candidate = value if os.path.isabs(value) else os.path.join(base, value)
-        candidate = os.path.abspath(candidate)
-        if not os.path.isfile(_native_path(candidate)):
-            continue
-        if _has_link_or_reparse_component(candidate):
-            errors.append("unsafe input refused: " + str(value))
-            continue
-        candidate = os.path.realpath(candidate)
-        safe = False
-        for root in roots:
-            try:
-                safe = (os.path.commonpath([os.path.normcase(candidate), os.path.normcase(root)])
-                        == os.path.normcase(root))
-            except ValueError:
-                continue
-            if safe:
-                break
-        if not safe:
-            errors.append("unsafe input refused: " + str(value))
-            continue
-        if candidate in seen or not os.path.isfile(_native_path(candidate)):
-            continue
-        seen.add(candidate)
-        records.append({
-            "path": candidate,
-            "bytes": os.path.getsize(_native_path(candidate)),
-            "sha256": sha256_file(candidate),
-        })
-    return records, errors
-
-
-def _truth(value: Any) -> bool:
-    return str(value or "").strip().lower() in {"1", "true", "t", "yes", "y", "blocked"}
-
-
-def _severity(value: Any) -> str:
-    raw = str(value or "").strip().lower()
-    # "blocker" is the omicstat QC vocabulary (ENGINEERING_PLAN; module qc_results.csv).
-    if raw in {"hard_error", "critical", "fatal", "fail", "blocked", "blocker"}:
-        return "critical"
-    if raw in {"error", "high"}:
-        return "error"
-    if raw in {"major", "medium", "warning", "warn"}:
-        return "warning"
-    return "info"
-
-
-def scan_qc(outdir: str) -> Dict[str, Any]:
-    """Normalize the known QC CSV dialects without treating diagnostic tables as rules."""
-    findings: List[Dict[str, Any]] = []
-    checked = 0
-    for rel, full in _iter_files(outdir):
-        if not rel.lower().endswith(".csv"):
-            continue
-        in_qc = classify_artifact(rel) == "qc" or rel.lower().startswith("qc/")
-        if not in_qc:
-            continue
-        try:
-            with open(_native_path(full), encoding="utf-8-sig", newline="") as fh:
-                rows = list(csv.DictReader(fh))
-        except (OSError, csv.Error):
-            continue
-        if not rows:
-            continue
-        fields = set(rows[0])
-        id_field = next((x for x in ("id", "code", "qc_id", "rule_id") if x in fields), None)
-        message_field = "message" if "message" in fields else None
-        if not id_field or not message_field:
-            continue
-        trigger_field = "triggered" if "triggered" in fields else None
-        status_field = "status" if "status" in fields else None
-        warning_file = "warning" in os.path.basename(rel).lower()
-        for row in rows:
-            checked += 1
-            status = str(row.get(status_field, "") if status_field else "").strip().upper()
-            if trigger_field:
-                triggered = _truth(row.get(trigger_field))
-            elif status_field:
-                triggered = status in {"WARN", "WARNING", "FAIL", "ERROR", "BLOCKED", "TRIGGERED"}
-            else:
-                triggered = warning_file
-            if not triggered:
-                continue
-            raw_severity = row.get("severity", status)
-            explicit_blocking = _truth(row.get("blocking")) if "blocking" in fields else False
-            blocking = explicit_blocking or status in {"FAIL", "ERROR", "BLOCKED"}
-            evidence = next((row.get(k) for k in ("evidence", "evidence_artifact", "artifact") if row.get(k)), "")
-            action = next((row.get(k) for k in ("action", "suggested_action", "note") if row.get(k)), "")
-            findings.append({
-                "id": str(row.get(id_field) or "?").strip(),
-                "severity": _severity(raw_severity),
-                "message": re.sub(r"\s+", " ", str(row.get(message_field) or "")).strip(),
-                "blocking": bool(blocking),
-                "action": re.sub(r"\s+", " ", str(action)).strip(),
-                "evidence": re.sub(r"\s+", " ", str(evidence)).strip(),
-                "source": rel,
-            })
-    return {
-        "checked": checked,
-        "triggered": len(findings),
-        "blocking": sum(1 for item in findings if item["blocking"]),
-        "findings": findings,
-    }
-
-
-def find_effect_table_candidates(outdir: str) -> Dict[str, List[str]]:
-    canonical: List[str] = []
-    invalid_named: List[str] = []
-    local: List[str] = []
-    for rel, full in _iter_files(outdir):
-        if not rel.lower().endswith(".csv") or classify_artifact(rel) == "qc":
-            continue
-        try:
-            with open(_native_path(full), encoding="utf-8-sig", newline="") as fh:
-                reader = csv.reader(fh)
-                header = next(reader, [])
-                row_count = sum(1 for _ in reader)
-        except (OSError, csv.Error, UnicodeError):
-            continue
-        columns = set(header)
-        if CORE_EFFECT_COLUMNS.issubset(columns):
-            canonical.append(rel)
-        elif "effect_table" in os.path.basename(rel).lower():
-            invalid_named.append(rel)
-        else:
-            has_ci = ({"ci_low", "ci_high"} <= columns or {"lower", "upper"} <= columns)
-            if "estimate" in columns and has_ci and "p_value" in columns and 0 < row_count <= 60:
-                local.append(rel)
-    return {
-        "canonical": sorted(canonical),
-        "invalid_named": sorted(invalid_named),
-        "local": sorted(local),
-    }
 
 
 def _normalize_semantic_value(value: Any) -> Optional[str]:
@@ -1663,176 +1026,6 @@ def load_rule_catalogs(module: str) -> Dict[str, Any]:
         }
 
 
-def _png_dimensions(path: str) -> Optional[Tuple[int, int]]:
-    try:
-        with open(_native_path(path), "rb") as fh:
-            header = fh.read(24)
-    except OSError:
-        return None
-    if (len(header) != 24 or header[:8] != b"\x89PNG\r\n\x1a\n"
-            or header[12:16] != b"IHDR"):
-        return None
-    return int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
-
-
-def _caption_evidence(outdir: str, figure_path: str) -> List[str]:
-    stem = os.path.splitext(os.path.basename(figure_path))[0].lower()
-    evidence: List[str] = []
-    for rel, full in _iter_files(outdir):
-        lower = rel.lower()
-        if lower == os.path.splitext(figure_path)[0].lower() + ".figure_spec.json":
-            evidence.append(rel)
-            continue
-        if not lower.endswith((".md", ".txt")) or rel in {OUTLINE_REL}:
-            continue
-        sidecar_stem = os.path.splitext(os.path.basename(lower))[0]
-        explicit_sidecar = (
-            sidecar_stem in {stem, stem + "_caption", stem + "-caption",
-                             stem + "_legend", stem + "-legend"}
-            or (stem in sidecar_stem and any(x in sidecar_stem for x in ("caption", "legend")))
-        )
-        mentions_figure = False
-        try:
-            if os.path.getsize(_native_path(full)) <= 2 * 1024 * 1024:
-                with open(_native_path(full), encoding="utf-8", errors="replace") as fh:
-                    body = fh.read().lower()
-                mentions_figure = os.path.basename(figure_path).lower() in body
-        except OSError:
-            pass
-        if explicit_sidecar or mentions_figure:
-            evidence.append(rel)
-    return sorted(set(evidence))
-
-
-def _expectation_matches(
-    expectation: str, records: Sequence[Dict[str, Any]]
-) -> List[str]:
-    """Conservative filename/category evidence, not a semantic content check."""
-    phrase = expectation.lower()
-    category = None
-    if any(x in phrase for x in ("figure", "plot", "curve", "forest", "funnel")):
-        category = "figures"
-    elif "table" in phrase:
-        category = "tables"
-    elif any(x in phrase for x in ("qc", "warning")):
-        category = "qc"
-    elif "provenance" in phrase:
-        category = "provenance"
-    elif any(x in phrase for x in ("draft", "narrative", "methods", "results text")):
-        category = "draft"
-    if category:
-        return [r["path"] for r in records if r.get("category") == category]
-
-    stop = {
-        "and", "or", "when", "used", "requested", "output", "outputs",
-        "analysis", "model", "primary", "plot", "table", "figure", "log",
-    }
-    tokens = [
-        token for token in re.findall(r"[a-z0-9]+", phrase)
-        if len(token) >= 4 and token not in stop
-    ]
-    if not tokens:
-        return []
-    return [
-        r["path"] for r in records
-        if any(token in r["path"].lower() for token in tokens)
-    ]
-
-
-def automated_publication_checks(
-    outdir: str,
-    records: Sequence[Dict[str, Any]],
-    module_rule: Dict[str, Any],
-    effect_validation: Dict[str, Any], value_map: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
-    expectations = []
-    for expected in module_rule.get("artifact_expectations", []) or []:
-        matches = _expectation_matches(str(expected), records)
-        expectations.append({
-            "expectation": str(expected),
-            "check_type": "artifact_name_or_category",
-            "status": "present" if matches else "not_found",
-            "matched_artifacts": matches[:20],
-        })
-
-    figures = []
-    for record in records:
-        if record.get("category") != "figures":
-            continue
-        rel = str(record["path"])
-        full = os.path.join(outdir, *rel.split("/"))
-        ext = os.path.splitext(rel)[1].lower()
-        dimensions = _png_dimensions(full) if ext == ".png" else None
-        captions = _caption_evidence(outdir, rel)
-        figures.append({
-            "path": rel,
-            "caption_sidecar_status": "present" if captions else "not_found",
-            "caption_evidence": captions,
-            "pixel_dimensions": (
-                {"width": dimensions[0], "height": dimensions[1]}
-                if dimensions else None
-            ),
-            "dimension_check": (
-                "read" if dimensions else ("invalid_png" if ext == ".png" else "not_applicable")
-            ),
-        })
-    canonical = effect_validation.get("canonical", []) or []
-    effect_failures = (
-        effect_validation.get("invalid_named", [])
-        or effect_validation.get("errors", [])
-        or any(not item.get("ok") for item in effect_validation.get("files", []) or [])
-    )
-    if effect_failures:
-        effect_status = "fail"
-    elif canonical:
-        effect_status = "pass"
-    else:
-        effect_status = "not_present"
-    return {
-        "effect_table_schema": {
-            "status": effect_status,
-            "validator": "skills/_shared/scripts/validate_effect_table_cli.R",
-            "validated_files": sum(
-                1 for item in effect_validation.get("files", []) or [] if item.get("ok")
-            ),
-        },
-        "artifact_expectations": expectations,
-        "figures": figures,
-        "cross_artifact_numeric_consistency": {
-            "status": "fail" if (value_map or {}).get("conflicts") else "warning",
-            "reason": "Canonical effect-table rows were keyed and compared; other CSV/JSON and readable narrative/caption checks remain pending.",
-            "conflicts": (value_map or {}).get("conflicts", []),
-        },
-    }
-
-
-def finding(
-    rule_id: str,
-    category: str,
-    severity: str,
-    message: str,
-    recommendation: str,
-    *,
-    evidence: Sequence[str] = (),
-    artifacts: Sequence[str] = (),
-    blocking: bool = False,
-    human_review: bool = False,
-    check_status: str = "warning",
-) -> Dict[str, Any]:
-    return {
-        "rule_id": rule_id,
-        "category": category,
-        "severity": severity,
-        "message": message,
-        "evidence_locations": list(evidence),
-        "affected_artifacts": list(artifacts),
-        "recommendation": recommendation,
-        "blocking": bool(blocking),
-        "human_review": bool(human_review),
-        "check_status": check_status,
-    }
-
-
 def _engine_records(records: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [r for r in records if not _is_dynamic_relative_path(r.get("path", ""))]
 
@@ -1878,51 +1071,6 @@ def verify_existing_integrity(base_manifest: Dict[str, Any], outdir: str) -> Lis
     return findings
 
 
-def _accepted_human_decision(decision: Any) -> bool:
-    if not (isinstance(decision, dict) and decision.get("decision") == "accepted"
-            and bool(str(decision.get("reviewer", "")).strip())):
-        return False
-    locations = decision.get("evidence_locations")
-    hashes = decision.get("evidence_sha256")
-    if (not isinstance(locations, list) or not locations
-            or not all(isinstance(location, str) for location in locations)):
-        return False
-    return (len(set(locations)) == len(locations)
-            and all(not re.match(r"^https?://", location, re.I)
-                    and not _is_dynamic_relative_path(location)
-                    for location in locations)
-            and isinstance(hashes, dict) and set(hashes) == set(locations)
-            and all(isinstance(value, str) and re.fullmatch(r"[a-fA-F0-9]{64}", value)
-                    for value in hashes.values()))
-
-
-def _status(findings: Sequence[Dict[str, Any]], reviewer_decisions: Optional[Dict[str, Any]] = None,
-            rule_execution: Optional[Sequence[Dict[str, Any]]] = None) -> str:
-    reviewer_decisions = reviewer_decisions or {}
-    if any(item.get("blocking") for item in findings):
-        return "blocked"
-    if any(item.get("check_status") == "needs_input" for item in findings):
-        return "needs_input"
-    def unresolved(item: Dict[str, Any]) -> bool:
-        decision = reviewer_decisions.get(item.get("rule_id"), {})
-        accepted = _accepted_human_decision(decision)
-        # Only a genuine human item can be resolved; warnings from automated
-        # checks remain review-required unless explicitly human-reviewable.
-        return not (accepted and item.get("human_review"))
-    if any((item.get("human_review") or item.get("check_status") in {"warning", "not_checked"})
-           and unresolved(item) for item in findings):
-        return "review_required"
-    # Findings are not a complete execution ledger: an otherwise clean run
-    # must not become ready merely because no finding happened to be emitted.
-    # Journal preferences are intentionally excluded from this release gate.
-    if rule_execution and any(
-            item.get("applicable", True) and item.get("category") != "journal_specific"
-            and item.get("status") not in {"pass", "decision"}
-            for item in rule_execution):
-        return "review_required"
-    return "ready_for_manuscript_integration"
-
-
 def build_review(
     *,
     outdir: str,
@@ -1939,316 +1087,25 @@ def build_review(
     output_records: Sequence[Dict[str, Any]],
     reviewer_decisions: Optional[Dict[str, Any]] = None,
     value_map: Optional[Dict[str, Any]] = None,
+    runtime: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
+    """Gather review evidence (rule catalogs, files, module seal) and compose the pure checks."""
     catalogs = load_rule_catalogs(module)
     module_rule = catalogs.get("module") or {}
-    automated_checks = automated_publication_checks(
-        outdir,
-        output_records,
-        module_rule,
-        effect_validation, value_map,
-    )
-    findings: List[Dict[str, Any]] = list(integrity_findings)
-    case_flow = (value_map or {}).get("case_flow", {})
-    if case_flow.get("status") == "checked":
-        mismatches = case_flow.get("mismatches", [])
-        findings.append(finding(
-            "PUB-U-001", "universal_hard", "warning",
-            "Denominator ledger checked; %d mismatch(es)." % len(mismatches),
-            "Review feature filtering, cell retention and biological sample denominators.",
-            evidence=[VALUE_MAP_REL], human_review=True, blocking=False,
-            check_status="fail" if mismatches else "pass"))
+    automated_checks = automated_publication_checks(outdir, output_records, module_rule, effect_validation, value_map)
     from module_seal import verify_module_seal
-    seal = verify_module_seal(Path(SUITE), module)
-    if not seal["ok"]:
-        findings.append(finding(
-            "PUB-LOCK-001", "universal_hard", "critical",
-            "The analysis module is unsealed or its bound source/baseline changed: " + "; ".join(seal["problems"][:5]),
-            "Complete the pinned-container acceptance and regenerate the real module lock before manuscript use.",
-            evidence=["skills/" + module + "/module_lock.json"], blocking=True, check_status="fail",
-        ))
-    if timed_out or exit_code not in (0, None):
-        findings.append(finding(
-            "PUB-EXEC-001", "universal_hard", "critical",
-            "The analysis timed out or returned a non-zero exit code.",
-            "Resolve the engine failure before using any output in a manuscript.",
-            evidence=["MCP execution envelope"], blocking=True, check_status="fail",
-        ))
-    if artifact_count == 0:
-        findings.append(finding(
-            "PUB-ARTIFACT-001", "universal_hard", "critical",
-            "No analysis artifact was produced.",
-            "Run the module successfully before publication review.",
-            blocking=True, check_status="fail",
-        ))
-    if contract_errors:
-        findings.append(finding(
-            "PUB-CONTRACT-001", "design_conditional", "error",
-            "StudyContract v1 is invalid: " + "; ".join(contract_errors[:5]),
-            "Correct the contract fields and re-run publication validation.",
-            blocking=True, check_status="fail",
-        ))
-    elif study_contract is None:
-        findings.append(finding(
-            "PUB-CONTRACT-001", "design_conditional", "warning",
-            "No StudyContract v1 was supplied, so design-dependent reporting cannot be completed.",
-            "Supply study_contract with population, estimand, exposure/intervention, comparator, outcomes, covariates, missing-data, multiplicity, and analysis-set declarations.",
-            check_status="needs_input",
-        ))
-
-    invalid_named = effect_validation.get("invalid_named", [])
-    validator_files = effect_validation.get("files", []) or []
-    invalid_files = [item for item in validator_files if not item.get("ok")]
-    validator_errors = effect_validation.get("errors", []) or []
-    if isinstance(validator_errors, str):
-        validator_errors = [validator_errors]
-    if invalid_named or invalid_files or validator_errors:
-        affected = list(invalid_named) + [str(item.get("path", "")) for item in invalid_files]
-        details = [str(x) for x in validator_errors]
-        for item in invalid_files:
-            errors = item.get("errors", [])
-            if isinstance(errors, str):
-                errors = [errors]
-            details.extend(str(x) for x in errors)
-        findings.append(finding(
-            "PUB-U-002", "universal_hard", "critical",
-            "A canonical effect-table artifact failed the shared R schema validator. "
-            + "; ".join(details[:4]),
-            "Repair the producing module or withhold the affected estimate table.",
-            evidence=affected, artifacts=affected, blocking=True, check_status="fail",
-        ))
-    if (value_map or {}).get("conflicts"):
-        findings.append(finding("PUB-U-003", "universal_hard", "critical",
-            "Canonical semantic value-map conflict(s) were found for the same estimate key.",
-            "Repair conflicting output before publication.", evidence=[VALUE_MAP_REL],
-            blocking=True, check_status="fail"))
-
-    policy = module_rule.get("effect_table_policy") or {}
-    canonical_ok = any(item.get("ok") for item in validator_files)
-    module_messages: List[str] = []
-    module_blocking = False
-    # v0 callers deliberately have no design contract.  They retain the
-    # documented ``needs_input`` review state instead of being promoted to a
-    # contract-shaped hard failure solely because a design-dependent rule
-    # cannot yet be evaluated.  Calls that provide a contract remain strict.
-    if (study_contract is not None and policy
-            and not policy.get("allow_no_effect_table", False) and not canonical_ok):
-        module_messages.append(
-            "The module publication rule requires a validated canonical effect table, but none was found."
-        )
-        module_blocking = True
-
-    missing_expectations = [
-        item["expectation"]
-        for item in automated_checks["artifact_expectations"]
-        if item["status"] == "not_found"
-    ]
-    if missing_expectations:
-        module_messages.append(
-            "Filename/category inventory did not locate expected artifact(s): "
-            + "; ".join(missing_expectations)
-            + ". This is a conservative presence check, not a semantic content check."
-        )
-
-    if qc.get("blocking", 0):
-        affected = [item.get("source", "") for item in qc.get("findings", []) if item.get("blocking")]
-        findings.append(finding(
-            "PUB-QC-001", "universal_hard", "critical",
-            "%d blocking engine QC finding(s) were triggered." % qc["blocking"],
-            "Resolve the blocking module QC findings before using results.",
-            evidence=affected, artifacts=affected, blocking=True, check_status="fail",
-        ))
-
-    if not catalogs.get("ok"):
-        findings.append(finding(
-            "PUB-RULES-001", "advisory", "warning",
-            "; ".join(catalogs.get("errors", [])) or "Publication rules could not be loaded.",
-            "Restore and validate the shared rule catalogs, then repeat review.",
-            human_review=True, check_status="not_checked",
-        ))
-    elif module_rule:
-        if not module_messages:
-            module_messages.append(
-                "Module-specific narrative and diagnostic requirements require reviewer confirmation: "
-                + "; ".join(module_rule.get("required_diagnostics", [])[:4])
-            )
-        findings.append(finding(
-            str(module_rule.get("rule_id", "PUB-MODULE-001")),
-            str(module_rule.get("category", "design_conditional")),
-            "error" if module_blocking else "warning",
-            " ".join(module_messages),
-            "Confirm the module rule against the declared design and listed artifacts.",
-            evidence=["skills/_shared/publication/module_rules_v1.json"],
-            artifacts=list(effect_validation.get("local", [])),
-            blocking=module_blocking,
-            human_review=not module_blocking,
-            check_status="fail" if module_blocking else "not_checked",
-        ))
-
+    seal = verify_module_seal(Path(SUITE), module, runtime=runtime)
     figure_paths = [r["path"] for r in output_records if r.get("category") == "figures"]
-    if figure_paths:
-        figure_problems = [
-            item["path"] for item in automated_checks["figures"]
-            if item["caption_sidecar_status"] != "present"
-            or item["dimension_check"] == "invalid_png"
-        ]
-        findings.append(finding(
-            "PUB-U-004", "universal_hard", "warning",
-            "Automated figure inventory checked PNG dimensions and caption-sidecar evidence; "
-            "%d figure(s) lacked caption evidence or had an unreadable PNG header. "
-            "Accessibility, font size, and clipping remain human-review items."
-            % len(figure_problems),
-            "Inspect every figure at manuscript size and record the human decision.",
-            artifacts=figure_problems or figure_paths,
-            human_review=True,
-            check_status="warning" if figure_problems else "not_checked",
-        ))
-
-    text_coverage = (value_map or {}).get("text_coverage", {})
-    if not (value_map or {}).get("conflicts") and text_coverage.get("status") == "checked":
-        mismatches = text_coverage.get("mismatches", [])
-        findings.append(finding(
-            "PUB-U-003", "universal_hard", "warning",
-            "Numeric text coverage was %.3f; %d uncovered number(s)." % (text_coverage.get("coverage_share", 0), len(mismatches)),
-            "Review uncovered sentences, caption direction, rounding and declared number sources.",
-            evidence=[VALUE_MAP_REL], human_review=True, blocking=False,
-            check_status="fail" if mismatches or text_coverage.get("errors") else "pass"))
-    elif not (value_map or {}).get("conflicts"):
-        findings.append(finding(
-            "PUB-U-003", "universal_hard", "warning",
-            "Canonical tables were automatically checked through semantic_value_map; readable narrative, DOCX, caption direction and rounding remain human review.",
-            "Compare narrative, tables, captions, and manifest before integration.",
-            evidence=[VALUE_MAP_REL], human_review=True, check_status="not_checked",
-        ))
-
-    # A rule has one review record. Merge repeated integrity/module reports so
-    # finding IDs remain stable and unambiguous for downstream automation.
-    unique: Dict[str, Dict[str, Any]] = {}
-    for item in findings:
-        rule_id = item["rule_id"]
-        if rule_id not in unique:
-            unique[rule_id] = item
-            continue
-        prior = unique[rule_id]
-        prior["message"] += " " + item["message"]
-        prior["evidence_locations"] = sorted(set(
-            prior["evidence_locations"] + item["evidence_locations"]
-        ))
-        prior["affected_artifacts"] = sorted(set(
-            prior["affected_artifacts"] + item["affected_artifacts"]
-        ))
-        prior["blocking"] = prior["blocking"] or item["blocking"]
-        prior["human_review"] = prior["human_review"] or item["human_review"]
-        if item["check_status"] == "fail":
-            prior["check_status"] = "fail"
-    findings = list(unique.values())
-
-    reviewer_decisions = reviewer_decisions or {}
-    # Every applicable release-gating rule receives an execution record and a
-    # reviewable finding when the finalizer did not actually check it. This
-    # prevents an empty findings list from impersonating an all-pass review.
-    execution_rules = list(catalogs.get("universal", [])) + ([module_rule] if module_rule else [])
-    def rule_is_applicable(rule: Dict[str, Any]) -> bool:
-        # A figure-readability/caption check has no subject when no figure was
-        # produced. Keep it traceable as explicitly not applicable instead of
-        # creating an irrelevant pending reviewer task.
-        return not (str(rule.get("rule_id", "")) in {"PUB-U-004", "PUB-U-006"}
-                    and not figure_paths)
-    for rule in execution_rules:
-        rule_id = str(rule.get("rule_id", rule.get("id", "unknown")))
-        category = str(rule.get("category", "advisory"))
-        if category == "journal_specific" or not rule_is_applicable(rule) or rule_id in unique:
-            continue
-        findings.append(finding(
-            rule_id, category, _severity(rule.get("severity")),
-            "This applicable publication rule was not automatically checked.",
-            "Record a reviewer decision with fixed evidence before manuscript integration.",
-            evidence=["skills/_shared/publication/universal_rules_v1.json"],
-            human_review=True, check_status="not_checked",
-        ))
-    # The additional records above are unique by construction; rebuild the
-    # lookup used by the execution ledger.
-    unique = {item["rule_id"]: item for item in findings}
-    findings = list(unique.values())
-    human_review_pending = [{
-        "rule_id": "PUB-U-003",
-        "scope": "cross_artifact_consistency",
-        "reason": automated_checks["cross_artifact_numeric_consistency"]["reason"],
-        "artifacts": [r["path"] for r in output_records],
-    }]
-    if figure_paths:
-        human_review_pending.append({
-            "rule_id": "PUB-U-004",
-            "scope": "figure_visual_quality",
-            "reason": "Font readability, clipping, axis meaning, and colour accessibility require visual inspection.",
-            "artifacts": figure_paths,
-        })
-    if module_rule:
-        human_review_pending.append({
-            "rule_id": str(module_rule.get("rule_id", "PUB-MODULE-001")),
-            "scope": "module_narrative_and_diagnostics",
-            "reason": "Required diagnostics and narrative points require design-aware confirmation.",
-            "artifacts": [],
-        })
-
-    existing_pending = {item["rule_id"] for item in human_review_pending}
-    for rule in execution_rules:
-        rule_id = str(rule.get("rule_id", rule.get("id", "unknown")))
-        item = unique.get(rule_id)
-        if (not rule_is_applicable(rule) or str(rule.get("category", "")) == "journal_specific"
-                or not item or not item.get("human_review") or rule_id in existing_pending):
-            continue
-        human_review_pending.append({
-            "rule_id": rule_id,
-            "scope": "publication_rule",
-            "reason": item["message"],
-            "artifacts": list(item.get("affected_artifacts", [])),
-        })
-
-    human_review_pending = [item for item in human_review_pending if not
-                            _accepted_human_decision(reviewer_decisions.get(item["rule_id"]))]
-    rule_execution = [
-        {
-            "rule_id": str(rule.get("rule_id", rule.get("id", "unknown"))),
-            "category": str(rule.get("category", "advisory")),
-            "applicable": rule_is_applicable(rule),
-            "status": (
-                "not_checked" if not rule_is_applicable(rule)
-                else ("decision" if _accepted_human_decision(reviewer_decisions.get(str(rule.get("rule_id", rule.get("id", "unknown")))))
-                      else ("warning" if str(rule.get("category", "")) == "journal_specific"
-                            else next((item["check_status"] for item in findings
-                                       if item["rule_id"] == str(rule.get("rule_id", rule.get("id", "unknown")))), "not_checked")))
-            ),
-            "evidence": next((item["evidence_locations"] for item in findings
-                              if item["rule_id"] == str(rule.get("rule_id", rule.get("id", "unknown")))), []),
-        }
-        for rule in execution_rules
-    ]
-    applicable_count = sum(1 for item in rule_execution if item["applicable"])
-    checked_count = sum(1 for item in rule_execution if item["applicable"] and item["status"] != "not_checked")
-    pending_count = sum(1 for item in rule_execution if item["applicable"] and item["status"] in {"not_checked", "needs_input", "warning"})
-    status = _status(findings, reviewer_decisions, rule_execution)
-    review = {
-        "schema_version": REVIEW_VERSION,
-        "run_id": run_id,
-        "module": module,
-        "status": status,
-        "reviewed_at": utc_now(),
-        "rules_version": catalogs.get("version", "builtin-minimum-v1"),
-        "summary": {
-            "applicable": applicable_count,
-            "checked": checked_count,
-            "pending": pending_count,
-            "triggered": len(findings),
-            "blocking": sum(1 for item in findings if item["blocking"]),
-            "human_review": sum(1 for item in findings if item["human_review"]),
-        },
-        "automated_checks": automated_checks,
-        "rule_execution": rule_execution,
-        "human_review_pending": human_review_pending,
-        "reviewer_decisions": reviewer_decisions,
-        "findings": findings,
-    }
+    findings = _review.compose_findings(
+        integrity_findings=integrity_findings, value_map=value_map, seal=seal, module=module,
+        exit_code=exit_code, timed_out=timed_out, artifact_count=artifact_count,
+        study_contract=study_contract, contract_errors=contract_errors,
+        effect_validation=effect_validation, qc=qc, catalogs=catalogs,
+        automated_checks=automated_checks, figure_paths=figure_paths)
+    review = _review.assemble_review(
+        run_id=run_id, module=module, catalogs=catalogs, automated_checks=automated_checks,
+        findings=findings, output_records=output_records, figure_paths=figure_paths, seal=seal,
+        reviewer_decisions=reviewer_decisions)
     errors = validate_instance(review, "publication_review")
     if errors:
         raise RuntimeError("PublicationReview v1 failed its own schema: " + "; ".join(errors))
@@ -2399,6 +1256,9 @@ def finalize_run(
         output_records=initial_records,
         reviewer_decisions=manifest.get("reviewer_decisions"),
         value_map=value_map,
+        runtime={"engine": manifest.get("engine"),
+                 "image_id": provenance_versions.get("container_image_id"),
+                 "r": provenance_versions.get("r")},
     )
     outline = _outline(review, initial_records, contract, value_map)
     indexed_records = sorted(initial_records + [
@@ -2514,36 +1374,6 @@ def read_publication_manifest(outdir: str) -> Optional[Dict[str, Any]]:
     return manifest
 
 
-@contextmanager
-def _registry_lock(registry_root: str) -> Iterable[None]:
-    """Serialize registry CAS independently from the output-tree manifest."""
-    os.makedirs(_native_path(registry_root), exist_ok=True)
-    key = os.path.normcase(os.path.abspath(registry_root))
-    with _REGISTRY_LOCKS_GUARD:
-        lock = _REGISTRY_LOCKS.setdefault(key, threading.Lock())
-    with lock:
-        lock_path = os.path.join(registry_root, ".publication-registry.lock")
-        with open(_native_path(lock_path), "a+b") as fh:
-            fh.seek(0)
-            if not fh.read(1):
-                fh.seek(0)
-                fh.write(b"0")
-                fh.flush()
-            try:
-                if os.name == "nt":
-                    import msvcrt
-                    fh.seek(0)
-                    msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
-                else:
-                    import fcntl
-                    fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-                yield
-            finally:
-                if os.name == "nt":
-                    fh.seek(0)
-                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
-                else:
-                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
 def _registry_record(manifest: Dict[str, Any], manifest_digest: str,
@@ -2568,17 +1398,6 @@ def _registry_record(manifest: Dict[str, Any], manifest_digest: str,
     return record
 
 
-def _check_registry_cas(path: str, manifest: Dict[str, Any],
-                        expected_previous_digest: Optional[str]) -> Optional[Dict[str, Any]]:
-    if not os.path.exists(_native_path(path)):
-        return None
-    previous = _read_json(path)
-    if (previous.get("run_id") != manifest["run_id"]
-            or previous.get("engine_anchor_digest") != manifest.get("engine_anchor_digest")):
-        raise ValueError("registry baseline conflict; refusing to replace run anchor")
-    if not expected_previous_digest or previous.get("manifest_digest") != expected_previous_digest:
-        raise ValueError("registry update requires the verified previous manifest digest")
-    return previous
 
 
 def _snapshot_bytes(path: str) -> Optional[bytes]:
@@ -2642,7 +1461,8 @@ def _write_commit_failure_marker(outdir: str, reason: Exception) -> None:
 
 
 def _commit_publication_group(manifest: Dict[str, Any], *, registry_path: Optional[str] = None,
-                              previous_registry: Optional[Dict[str, Any]] = None) -> None:
+                              previous_registry: Optional[Dict[str, Any]] = None,
+                              store: Optional[RunStore] = None, store_txn: Any = None) -> None:
     """Commit every ready-bearing artifact as one rollback unit.
 
     Filesystems cannot atomically rename seven unrelated paths.  The next-best
@@ -2682,8 +1502,10 @@ def _commit_publication_group(manifest: Dict[str, Any], *, registry_path: Option
             raise ValueError("repository provenance changed during publication commit")
         validate_reviewer_decisions(outdir, persistent_manifest.get("reviewer_decisions", {}), use_snapshots=True)
         if registry_path:
-            digest = sha256_file(manifest_path)
-            write_json(registry_path, _registry_record(persistent_manifest, digest, previous_registry))
+            record = _registry_record(persistent_manifest, sha256_file(manifest_path), previous_registry)
+            if store is not None:
+                store.save(store_txn, record, persistent_manifest)
+            write_json(registry_path, record)
         # A fault or evidence race at either late boundary restores all five
         # artifacts, the manifest, and registry to their exact prior bytes.
         if (persistent_manifest.get("status") == "ready_for_manuscript_integration"
@@ -2731,35 +1553,44 @@ def _commit_publication_group(manifest: Dict[str, Any], *, registry_path: Option
 
 def commit_manifest_and_registry(registry_root: str, manifest: Dict[str, Any], *,
                                  expected_previous_digest: Optional[str] = None) -> str:
-    """CAS-check and transactionally commit all publication artifacts/registry."""
-    path = os.path.join(registry_root, "%s.json" % manifest["run_id"])
+    """CAS-check and commit the publication artifacts and the run record as one unit.
+
+    The RunStore write transaction serializes concurrent validators; a failure
+    anywhere rolls back the SQL record and restores every artifact byte.
+    Returns the exported legacy JSON record path.
+    """
+    store = RunStore(registry_root)
+    path = store.legacy_path(manifest["run_id"])
     manifest_path = safe_join_under(manifest["outdir"], MANIFEST_REL)
-    with _registry_lock(registry_root):
-        previous = _check_registry_cas(path, manifest, expected_previous_digest)
+    with store.transaction() as txn:
+        previous = store.check_cas(txn, manifest, expected_previous_digest)
         if previous:
             if not os.path.isfile(_native_path(manifest_path)) or sha256_file(manifest_path) != expected_previous_digest:
                 raise ValueError("current manifest changed before registry commit")
-        _commit_publication_group(manifest, registry_path=path, previous_registry=previous)
+        _commit_publication_group(manifest, registry_path=path, previous_registry=previous,
+                                  store=store, store_txn=txn)
     return path
 
 
 def write_registry(registry_root: str, manifest: Dict[str, Any], *,
                    expected_previous_digest: Optional[str] = None) -> str:
     """Register an already-written manifest, retaining CAS semantics."""
-    os.makedirs(_native_path(registry_root), exist_ok=True)
-    path = os.path.join(registry_root, "%s.json" % manifest["run_id"])
+    store = RunStore(registry_root)
+    path = store.legacy_path(manifest["run_id"])
     manifest_path = safe_join_under(manifest["outdir"], MANIFEST_REL, require_exists=True)
-    with _registry_lock(registry_root):
-        previous = _check_registry_cas(path, manifest, expected_previous_digest)
-        manifest_digest = sha256_file(manifest_path)
-        record = _registry_record(manifest, manifest_digest, previous)
+    with store.transaction() as txn:
+        previous = store.check_cas(txn, manifest, expected_previous_digest)
+        record = _registry_record(manifest, sha256_file(manifest_path), previous)
+        store.save(txn, record, manifest)
         write_json(path, record)
     return path
 
 
 def lookup_registry(registry_root: str, run_id: str, *, verify_current: bool = True) -> Dict[str, Any]:
     normalized = str(uuid.UUID(run_id))
-    record = _read_json(os.path.join(registry_root, normalized + ".json"))
+    record = RunStore(registry_root).get(normalized)
+    if record is None:
+        raise FileNotFoundError("run_id is not registered: " + normalized)
     if record.get("run_id") != normalized:
         raise ValueError("registry run_id mismatch")
     outdir = str(record.get("outdir", ""))

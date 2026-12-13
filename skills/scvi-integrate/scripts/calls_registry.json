@@ -1,4 +1,6 @@
 {
+  "module": "scvi-integrate",
+  "module_version": "1.2.0",
   "accessors": [
     "scvi.model.SCVI.save",
     "scvi.model.SCANVI.save",
@@ -13,7 +15,9 @@
           ],
           "function_default": "<required>",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "model_data",
+          "pack": "PACK D"
         },
         "batch_key": {
           "expressions": [
@@ -24,7 +28,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "batch_key",
           "source": "user_required",
-          "value": "required"
+          "value": "required",
+          "pack": "PACK D"
         },
         "categorical_covariate_keys": {
           "expressions": [
@@ -35,7 +40,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "categorical_covariate_keys",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": null
+          "value": null,
+          "pack": "PACK D"
         },
         "continuous_covariate_keys": {
           "expressions": [
@@ -46,7 +52,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "continuous_covariate_keys",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": null
+          "value": null,
+          "pack": "PACK D"
         },
         "labels_key": {
           "expressions": [
@@ -54,7 +61,9 @@
           ],
           "function_default": "None",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "None",
+          "pack": "PACK D"
         },
         "layer": {
           "expressions": [
@@ -62,7 +71,9 @@
           ],
           "function_default": "None",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "'counts'",
+          "pack": "PACK D"
         },
         "size_factor_key": {
           "expressions": [
@@ -73,7 +84,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "size_factor_key",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": null
+          "value": null,
+          "pack": "PACK D"
         }
       },
       "fn": "scvi.model.SCVI.setup_anndata"
@@ -86,7 +98,9 @@
           ],
           "function_default": "None",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "model_data",
+          "pack": "PACK D"
         },
         "dispersion": {
           "expressions": [
@@ -97,7 +111,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "dispersion",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": "gene"
+          "value": "gene",
+          "pack": "PACK D"
         },
         "dropout_rate": {
           "expressions": [
@@ -108,7 +123,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "dropout_rate",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": 0.1
+          "value": 0.1,
+          "pack": "PACK D"
         },
         "gene_likelihood": {
           "expressions": [
@@ -119,7 +135,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "gene_likelihood",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": "zinb"
+          "value": "zinb",
+          "pack": "PACK D"
         },
         "latent_distribution": {
           "expressions": [
@@ -130,7 +147,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "latent_distribution",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": "normal"
+          "value": "normal",
+          "pack": "PACK D"
         },
         "n_hidden": {
           "expressions": [
@@ -141,7 +159,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "n_hidden",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": 128
+          "value": 128,
+          "pack": "PACK D"
         },
         "n_latent": {
           "expressions": [
@@ -151,8 +170,9 @@
           "function_default": "10",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "n_latent",
-          "source": "user-required unless latent reuse; owner adjudication 2026-10-11",
-          "value": null
+          "source": "locked workflow value: scvi-tools harmonization tutorial n_latent=30; explicit user override; ignored when latent is reused",
+          "value": 30,
+          "pack": "PACK D"
         },
         "n_layers": {
           "expressions": [
@@ -162,8 +182,9 @@
           "function_default": "1",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "n_layers",
-          "source": "locked API default or retained cited workflow value; explicit user override; harmonization tutorial uses n_layers=2 with n_latent=30, gene_likelihood=nb (named tutorial configuration, not a default); owner adjudication 2026-10-11 (keep 1)",
-          "value": 1
+          "source": "locked API default or retained cited workflow value; explicit user override; locked workflow value: scvi-tools harmonization tutorial n_layers=2 (package default 1)",
+          "value": 2,
+          "pack": "PACK D"
         },
         "registry": {
           "expressions": [
@@ -171,7 +192,9 @@
           ],
           "function_default": "None",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "None",
+          "pack": "PACK D"
         },
         "use_observed_lib_size": {
           "expressions": [
@@ -182,7 +205,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "use_observed_lib_size",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": "on"
+          "value": "on",
+          "pack": "PACK D"
         }
       },
       "fn": "scvi.model.SCVI"
@@ -195,7 +219,9 @@
           ],
           "function_default": "'auto'",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "'cpu'",
+          "pack": "PACK D"
         },
         "batch_size": {
           "expressions": [
@@ -206,7 +232,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "batch_size",
           "source": "user_optional_default",
-          "value": 128
+          "value": 128,
+          "pack": "PACK D"
         },
         "check_val_every_n_epoch": {
           "expressions": [
@@ -215,7 +242,9 @@
           "forwarded_argument": true,
           "function_default": "<absent>",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "1",
+          "pack": "PACK D"
         },
         "datamodule": {
           "expressions": [
@@ -223,7 +252,9 @@
           ],
           "function_default": "None",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "None",
+          "pack": "PACK D"
         },
         "datasplitter_kwargs": {
           "expressions": [
@@ -234,7 +265,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "datasplitter_kwargs",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": null
+          "value": null,
+          "pack": "PACK D"
         },
         "deterministic": {
           "expressions": [
@@ -243,7 +275,9 @@
           "forwarded_argument": true,
           "function_default": "<absent>",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "True",
+          "pack": "PACK D"
         },
         "devices": {
           "expressions": [
@@ -251,7 +285,9 @@
           ],
           "function_default": "'auto'",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "1",
+          "pack": "PACK D"
         },
         "early_stopping": {
           "expressions": [
@@ -262,7 +298,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "early_stopping",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": "off"
+          "value": "off",
+          "pack": "PACK D"
         },
         "enable_checkpointing": {
           "expressions": [
@@ -271,7 +308,9 @@
           "forwarded_argument": true,
           "function_default": "<absent>",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "False",
+          "pack": "PACK D"
         },
         "enable_progress_bar": {
           "expressions": [
@@ -280,7 +319,9 @@
           "forwarded_argument": true,
           "function_default": "<absent>",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "False",
+          "pack": "PACK D"
         },
         "load_sparse_tensor": {
           "expressions": [
@@ -288,7 +329,9 @@
           ],
           "function_default": "False",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "False",
+          "pack": "PACK D"
         },
         "logger": {
           "expressions": [
@@ -297,7 +340,9 @@
           "forwarded_argument": true,
           "function_default": "<absent>",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "locked scvi.train.Trainer logger=None creates native SimpleLogger for model.history"
+          "source": "locked scvi.train.Trainer logger=None creates native SimpleLogger for model.history",
+          "value": "None",
+          "pack": "PACK D"
         },
         "max_epochs": {
           "expressions": [
@@ -308,7 +353,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "max_epochs",
           "source": "user_required",
-          "value": "required"
+          "value": "required",
+          "pack": "PACK D"
         },
         "num_sanity_val_steps": {
           "expressions": [
@@ -317,7 +363,9 @@
           "forwarded_argument": true,
           "function_default": "<absent>",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "0",
+          "pack": "PACK D"
         },
         "plan_config": {
           "expressions": [
@@ -325,7 +373,9 @@
           ],
           "function_default": "None",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "None",
+          "pack": "PACK D"
         },
         "plan_kwargs": {
           "expressions": [
@@ -336,7 +386,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "plan_kwargs",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": null
+          "value": null,
+          "pack": "PACK D"
         },
         "shuffle_set_split": {
           "expressions": [
@@ -347,7 +398,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "shuffle_set_split",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": "on"
+          "value": "on",
+          "pack": "PACK D"
         },
         "train_size": {
           "expressions": [
@@ -358,7 +410,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "train_size",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": null
+          "value": null,
+          "pack": "PACK D"
         },
         "trainer_config": {
           "expressions": [
@@ -366,7 +419,9 @@
           ],
           "function_default": "None",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "None",
+          "pack": "PACK D"
         },
         "validation_size": {
           "expressions": [
@@ -377,7 +432,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "validation_size",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": null
+          "value": null,
+          "pack": "PACK D"
         }
       },
       "fn": "scvi.model.SCVI.train"
@@ -390,7 +446,9 @@
           ],
           "function_default": "None",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "model_data",
+          "pack": "PACK D"
         },
         "batch_size": {
           "expressions": [
@@ -401,7 +459,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "batch_size",
           "source": "user_optional_default",
-          "value": 128
+          "value": 128,
+          "pack": "PACK D"
         },
         "dataloader": {
           "expressions": [
@@ -409,7 +468,9 @@
           ],
           "function_default": "None",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "None",
+          "pack": "PACK D"
         },
         "give_mean": {
           "expressions": [
@@ -417,7 +478,9 @@
           ],
           "function_default": "True",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "True",
+          "pack": "PACK D"
         },
         "indices": {
           "expressions": [
@@ -425,7 +488,9 @@
           ],
           "function_default": "None",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "None",
+          "pack": "PACK D"
         },
         "mc_samples": {
           "expressions": [
@@ -433,7 +498,9 @@
           ],
           "function_default": "5000",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "5000",
+          "pack": "PACK D"
         },
         "return_dist": {
           "expressions": [
@@ -441,7 +508,9 @@
           ],
           "function_default": "False",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "False",
+          "pack": "PACK D"
         }
       },
       "fn": "scvi.model.SCVI.get_latent_representation"
@@ -454,7 +523,9 @@
           ],
           "function_default": "<required>",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "adata",
+          "pack": "PACK D"
         },
         "copy": {
           "expressions": [
@@ -462,7 +533,9 @@
           ],
           "function_default": "False",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "False",
+          "pack": "PACK D"
         },
         "distances": {
           "expressions": [
@@ -470,7 +543,9 @@
           ],
           "function_default": "None",
           "reference": "Locked scanpy 1.12.4 inspect.signature; L1_pypi2026-09-15/defaults.tsv",
-          "source": "locked_function_default"
+          "source": "locked_function_default",
+          "value": "None",
+          "pack": "PACK D"
         },
         "key_added": {
           "expressions": [
@@ -478,7 +553,9 @@
           ],
           "function_default": "None",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "'scvi_neighbors'",
+          "pack": "PACK D"
         },
         "knn": {
           "expressions": [
@@ -486,7 +563,9 @@
           ],
           "function_default": "True",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "True",
+          "pack": "PACK D"
         },
         "method": {
           "expressions": [
@@ -497,7 +576,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "none",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": "umap"
+          "value": "umap",
+          "pack": "PACK D"
         },
         "metric": {
           "expressions": [
@@ -508,7 +588,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "none",
           "source": "locked API default None; native preset resolves the metric for the selected representation",
-          "value": null
+          "value": null,
+          "pack": "PACK D"
         },
         "metric_kwds": {
           "expressions": [
@@ -519,7 +600,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "none",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": "{}"
+          "value": "{}",
+          "pack": "PACK D"
         },
         "n_neighbors": {
           "expressions": [
@@ -530,7 +612,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "none",
           "source": "user_required",
-          "value": "required"
+          "value": "required",
+          "pack": "PACK D"
         },
         "n_pcs": {
           "expressions": [
@@ -538,7 +621,9 @@
           ],
           "function_default": "None",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "None",
+          "pack": "PACK D"
         },
         "random_state": {
           "expressions": [
@@ -549,7 +634,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "seed",
           "source": "user_optional_default",
-          "value": 20260925
+          "value": 20260925,
+          "pack": "PACK D"
         },
         "transformer": {
           "expressions": [
@@ -560,7 +646,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "none",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": "none"
+          "value": "none",
+          "pack": "PACK D"
         },
         "use_rep": {
           "expressions": [
@@ -568,7 +655,9 @@
           ],
           "function_default": "None",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "'X_scVI'",
+          "pack": "PACK D"
         }
       },
       "fn": "scanpy.pp.neighbors"
@@ -584,7 +673,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "none",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": null
+          "value": null,
+          "pack": "PACK D"
         },
         "adata": {
           "expressions": [
@@ -592,7 +682,9 @@
           ],
           "function_default": "<required>",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "adata",
+          "pack": "PACK D"
         },
         "alpha": {
           "expressions": [
@@ -603,7 +695,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "none",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": 1.0
+          "value": 1.0,
+          "pack": "PACK D"
         },
         "b": {
           "expressions": [
@@ -614,7 +707,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "none",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": null
+          "value": null,
+          "pack": "PACK D"
         },
         "copy": {
           "expressions": [
@@ -622,7 +716,9 @@
           ],
           "function_default": "False",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "False",
+          "pack": "PACK D"
         },
         "gamma": {
           "expressions": [
@@ -633,7 +729,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "none",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": 1.0
+          "value": 1.0,
+          "pack": "PACK D"
         },
         "init_pos": {
           "expressions": [
@@ -644,7 +741,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "none",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": "spectral"
+          "value": "spectral",
+          "pack": "PACK D"
         },
         "key_added": {
           "expressions": [
@@ -652,7 +750,9 @@
           ],
           "function_default": "None",
           "reference": "Locked scanpy 1.12.4 inspect.signature; L1_pypi2026-09-15/defaults.tsv",
-          "source": "locked_function_default"
+          "source": "locked_function_default",
+          "value": "None",
+          "pack": "PACK D"
         },
         "maxiter": {
           "expressions": [
@@ -663,7 +763,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "none",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": null
+          "value": null,
+          "pack": "PACK D"
         },
         "method": {
           "expressions": [
@@ -671,7 +772,9 @@
           ],
           "function_default": "'umap'",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "'umap'",
+          "pack": "PACK D"
         },
         "min_dist": {
           "expressions": [
@@ -682,7 +785,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "none",
           "source": "user_optional_default",
-          "value": 0.5
+          "value": 0.5,
+          "pack": "PACK D"
         },
         "n_components": {
           "expressions": [
@@ -690,7 +794,9 @@
           ],
           "function_default": "2",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "2",
+          "pack": "PACK D"
         },
         "negative_sample_rate": {
           "expressions": [
@@ -701,7 +807,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "none",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": 5
+          "value": 5,
+          "pack": "PACK D"
         },
         "neighbors_key": {
           "expressions": [
@@ -709,7 +816,9 @@
           ],
           "function_default": "'neighbors'",
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
-          "source": "explicit engine argument; package API or declared user choice"
+          "source": "explicit engine argument; package API or declared user choice",
+          "value": "'scvi_neighbors'",
+          "pack": "PACK D"
         },
         "random_state": {
           "expressions": [
@@ -720,7 +829,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "seed",
           "source": "user_optional_default",
-          "value": 20260925
+          "value": 20260925,
+          "pack": "PACK D"
         },
         "spread": {
           "expressions": [
@@ -731,7 +841,8 @@
           "reference": "https://docs.scvi-tools.org/en/1.5.1/api/reference/scvi.model.SCVI.html",
           "s0_extraction_key": "none",
           "source": "locked API default or retained cited workflow value; explicit user override",
-          "value": 1.0
+          "value": 1.0,
+          "pack": "PACK D"
         }
       },
       "fn": "scanpy.tl.umap"
@@ -741,27 +852,37 @@
         "adata": {
           "function_default": "<required>",
           "reference": "https://scanpy.readthedocs.io/en/stable/api/index.html",
-          "source": "explicit workflow argument; locked package default or required user judgement"
+          "source": "explicit workflow argument; locked package default or required user judgement",
+          "value": "adata",
+          "pack": "PACK D"
         },
         "adjacency": {
           "function_default": "None",
           "reference": "https://scanpy.readthedocs.io/en/stable/api/index.html",
-          "source": "explicit workflow argument; locked package default or required user judgement"
+          "source": "explicit workflow argument; locked package default or required user judgement",
+          "value": "None",
+          "pack": "PACK D"
         },
         "copy": {
           "function_default": "False",
           "reference": "https://scanpy.readthedocs.io/en/stable/api/index.html",
-          "source": "explicit workflow argument; locked package default or required user judgement"
+          "source": "explicit workflow argument; locked package default or required user judgement",
+          "value": "False",
+          "pack": "PACK D"
         },
         "directed": {
           "function_default": "None",
           "reference": "https://scanpy.readthedocs.io/en/stable/api/index.html",
-          "source": "explicit workflow argument; locked package default or required user judgement"
+          "source": "explicit workflow argument; locked package default or required user judgement",
+          "value": "False",
+          "pack": "PACK D"
         },
         "flavor": {
           "function_default": "None",
           "reference": "https://scanpy.readthedocs.io/en/stable/api/index.html",
-          "source": "explicit workflow argument; locked package default or required user judgement"
+          "source": "explicit workflow argument; locked package default or required user judgement",
+          "value": "\"igraph\"",
+          "pack": "PACK D"
         },
         "key_added": {
           "flag": "--scvi-cluster-col",
@@ -769,32 +890,43 @@
           "reference": "https://scanpy.readthedocs.io/en/stable/api/index.html",
           "s0_extraction_key": "key_added",
           "source": "explicit workflow argument; locked package default or required user judgement",
-          "value": null
+          "value": null,
+          "pack": "PACK D"
         },
         "n_iterations": {
           "function_default": "-1",
           "reference": "https://scanpy.readthedocs.io/en/stable/api/index.html",
-          "source": "explicit workflow argument; locked package default or required user judgement"
+          "source": "explicit workflow argument; locked package default or required user judgement",
+          "value": "-1",
+          "pack": "PACK D"
         },
         "neighbors_key": {
           "function_default": "None",
           "reference": "https://scanpy.readthedocs.io/en/stable/api/index.html",
-          "source": "explicit workflow argument; locked package default or required user judgement"
+          "source": "explicit workflow argument; locked package default or required user judgement",
+          "value": "\"scvi_neighbors\"",
+          "pack": "PACK D"
         },
         "obsp": {
           "function_default": "None",
           "reference": "https://scanpy.readthedocs.io/en/stable/api/index.html",
-          "source": "explicit workflow argument; locked package default or required user judgement"
+          "source": "explicit workflow argument; locked package default or required user judgement",
+          "value": "None",
+          "pack": "PACK D"
         },
         "partition_type": {
           "function_default": "None",
           "reference": "https://scanpy.readthedocs.io/en/stable/api/index.html",
-          "source": "explicit workflow argument; locked package default or required user judgement"
+          "source": "explicit workflow argument; locked package default or required user judgement",
+          "value": "None",
+          "pack": "PACK D"
         },
         "random_state": {
           "function_default": "0",
           "reference": "https://scanpy.readthedocs.io/en/stable/api/index.html",
-          "source": "explicit workflow argument; locked package default or required user judgement"
+          "source": "explicit workflow argument; locked package default or required user judgement",
+          "value": "a[\"seed\"]",
+          "pack": "PACK D"
         },
         "resolution": {
           "flag": "--leiden-resolution",
@@ -802,17 +934,22 @@
           "reference": "https://scanpy.readthedocs.io/en/stable/api/index.html",
           "s0_extraction_key": "resolution",
           "source": "explicit workflow argument; locked package default or required user judgement",
-          "value": null
+          "value": null,
+          "pack": "PACK D"
         },
         "restrict_to": {
           "function_default": "None",
           "reference": "https://scanpy.readthedocs.io/en/stable/api/index.html",
-          "source": "explicit workflow argument; locked package default or required user judgement"
+          "source": "explicit workflow argument; locked package default or required user judgement",
+          "value": "None",
+          "pack": "PACK D"
         },
         "use_weights": {
           "function_default": "True",
           "reference": "https://scanpy.readthedocs.io/en/stable/api/index.html",
-          "source": "explicit workflow argument; locked package default or required user judgement"
+          "source": "explicit workflow argument; locked package default or required user judgement",
+          "value": "True",
+          "pack": "PACK D"
         }
       },
       "fn": "scanpy.tl.leiden"
@@ -849,7 +986,6 @@
   "import_names": {
     "scvi-tools": "scvi"
   },
-  "module": "scvi-integrate",
   "note": "Default formals were read from the pinned installed packages. Explicit scientific choices remain those recorded by the source; capturing signatures alone is not numerical acceptance.",
   "package_versions": {
     "anndata": "0.13.3.post0",

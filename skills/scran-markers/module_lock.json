@@ -1,28 +1,36 @@
 {
-  "schema": "omicstat.module_lock.v1",
-  "module": "scran-markers",
-  "module_version": "1.0.0",
-  "files": {
+  "code_hashes": {
+    "skills/scran-markers/scripts/calls_registry.json": "e47530539c7766743777635ce8d4746a9489f1ee7df5d40a85757f70ad3c18d6",
     "skills/scran-markers/scripts/run_scran_markers.R": "39845c8b1cc4d218aabbbf80b366ca1d544657cd4fba708ff44cac677539fbaf",
     "skills/scran-markers/scripts/scran_markers_core.R": "7d594a8084f72565435c66827fe186bd0d4c1fb5ed8e53c617b16f3ba153fc1c",
-    "skills/scran-markers/scripts/calls_registry.json": "e47530539c7766743777635ce8d4746a9489f1ee7df5d40a85757f70ad3c18d6",
+    "skills/scran-markers/tests/golden_manifest.csv": "371c6645b02eb3e008a4a0d99b317abf6111dd52e08f7b1f5053c70b4a25b2b9"
+  },
+  "doc_hashes": {
+    "acceptance/exemplars/scran-markers/PACK.md": "940318cb3f4072513ecbb70f5146a66365adb6acc4550118774b5cfacf76311d",
     "skills/scran-markers/SKILL.md": "24b256a2897faf0131b87abc30c6031c2ff4ef1b91c8e98a57dc134b69d0b862",
     "skills/scran-markers/references/options.md": "6bd1e1276755e190c3cfb10789abbfc03ec8f54e1c8d09b736e6df991a7716ad",
     "skills/scran-markers/tests/fixtures/make_grun.R": "fa5e9b64004b28f7ac2126cb86a135108cd2803e20948919763fb46e9b07efdb",
-    "skills/scran-markers/tests/run_smoke_test.R": "8bd39befdb704c51e903b4ee36471cfe57afa927012a26215278b9d99526912b",
-    "skills/scran-markers/tests/golden_manifest.csv": "371c6645b02eb3e008a4a0d99b317abf6111dd52e08f7b1f5053c70b4a25b2b9",
-    "acceptance/exemplars/scran-markers/PACK.md": "940318cb3f4072513ecbb70f5146a66365adb6acc4550118774b5cfacf76311d"
-  },
-  "packages": {
-    "scran": "1.40.0",
-    "BiocParallel": "1.46.0"
+    "skills/scran-markers/tests/run_smoke_test.R": "8bd39befdb704c51e903b4ee36471cfe57afa927012a26215278b9d99526912b"
   },
   "environment": {
-    "tier": "container",
-    "r": "4.6.1",
     "bioconductor": "3.23",
-    "platform": "x86_64-pc-linux-gnu",
+    "env_version": "2026.10.4",
     "image": "sha256:16b79c344a57901f34a4c81039da9233578a76da13c1f8f2e4d24a70ff0e421e",
-    "env_version": "2026.10.4"
+    "platform": "x86_64-pc-linux-gnu",
+    "r": "4.6.1",
+    "tier": "container"
+  },
+  "image_digest": "sha256:16b79c344a57901f34a4c81039da9233578a76da13c1f8f2e4d24a70ff0e421e",
+  "module": "scran-markers",
+  "module_version": "1.0.0",
+  "packages": {
+    "BiocParallel": "1.46.0",
+    "scran": "1.40.0"
+  },
+  "schema": "omicstat.module_lock.v2",
+  "shared_runtime": {
+    "files": 67,
+    "fingerprint": "8d763d0600c0add71035c7fbb29ff506e2b0a000822891235f4abc79012d4568",
+    "lane": "R"
   }
 }

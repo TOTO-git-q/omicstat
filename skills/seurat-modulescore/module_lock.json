@@ -1,13 +1,14 @@
 {
-  "schema": "omicstat.module_lock.v1",
-  "module": "seurat-modulescore",
-  "module_version": "1.0.0",
-  "files": {
+  "code_hashes": {
+    "skills/seurat-modulescore/scripts/calls_registry.json": "cd37ca161202a98816d6b8aab744ac537ddb329bc8bc5c2299c24a9a9d2aab65",
     "skills/seurat-modulescore/scripts/run_seurat_modulescore.R": "25817ba2a2df803ba40e958cfcce5d26b9591b9999f0b7fee558cca1f4608d26",
     "skills/seurat-modulescore/scripts/seurat_modulescore_core.R": "1a770b77caaa08707270c29ca308382e0878718045ad2fb11e3c35738e6f059a",
     "skills/seurat-modulescore/scripts/seurat_modulescore_qc.R": "fbfd1b264d819ef4b2bbbdfa5fd42cbc10ee2414b33011b858de6d7692d986db",
     "skills/seurat-modulescore/scripts/seurat_modulescore_report.R": "83fea17068e2e3ddcda80ddbeb8ba4584260ca0f2b94c2940fbb976c0f6ee16b",
-    "skills/seurat-modulescore/scripts/calls_registry.json": "cd37ca161202a98816d6b8aab744ac537ddb329bc8bc5c2299c24a9a9d2aab65",
+    "skills/seurat-modulescore/tests/golden_manifest.csv": "363008ad70aaa07a558530ac8ceafa0fbff41f59b05ddaf77ec3ab93fbae8b83"
+  },
+  "doc_hashes": {
+    "acceptance/exemplars/seurat-modulescore/PACK.md": "7f8ebf569c7895ed6cff06c965c63247700677c66a99d470a8969082f4536510",
     "skills/seurat-modulescore/SKILL.md": "39caee4d4ae984a21551498e7263040d4797a49bdb707712b56a21669162c6de",
     "skills/seurat-modulescore/references/method-basis.md": "6e5d5aaf1d612f52b8091ed3c6f7ea545c0f760c13adf555e963f99b3bb17b7b",
     "skills/seurat-modulescore/references/options.md": "4e956e67e9cdc585a2e979623da433f868979cf9f320ae27e3f1e0faf14cdd66",
@@ -15,20 +16,27 @@
     "skills/seurat-modulescore/references/qc-rules.md": "af5aba7a8cb73c090bbc4bc70b3afdf21297aca3009841514a3caabbd8d337b9",
     "skills/seurat-modulescore/references/reporting-templates.md": "93e5c208071ae5645d11274757035826de145c6d1b48a97806a46a63a71a4452",
     "skills/seurat-modulescore/references/troubleshooting.md": "ab75e5b733a2b87fa55051d7664775baf62cc3ffd517572003b3e7465b934895",
-    "skills/seurat-modulescore/tests/run_smoke_test.R": "ce78185d97b1c2b4e743982fcbe36e252cbadc717dab7d36cbc9082ae13df1ef",
-    "skills/seurat-modulescore/tests/golden_manifest.csv": "363008ad70aaa07a558530ac8ceafa0fbff41f59b05ddaf77ec3ab93fbae8b83",
-    "acceptance/exemplars/seurat-modulescore/PACK.md": "7f8ebf569c7895ed6cff06c965c63247700677c66a99d470a8969082f4536510"
+    "skills/seurat-modulescore/tests/run_smoke_test.R": "ce78185d97b1c2b4e743982fcbe36e252cbadc717dab7d36cbc9082ae13df1ef"
   },
+  "environment": {
+    "bioconductor": "3.23",
+    "env_version": "2026.10.4",
+    "image": "sha256:16b79c344a57901f34a4c81039da9233578a76da13c1f8f2e4d24a70ff0e421e",
+    "platform": "x86_64-pc-linux-gnu",
+    "r": "4.6.1",
+    "tier": "container"
+  },
+  "image_digest": "sha256:16b79c344a57901f34a4c81039da9233578a76da13c1f8f2e4d24a70ff0e421e",
+  "module": "seurat-modulescore",
+  "module_version": "1.0.0",
   "packages": {
     "Seurat": "5.5.1",
     "SeuratObject": "5.4.0"
   },
-  "environment": {
-    "tier": "container",
-    "r": "4.6.1",
-    "bioconductor": "3.23",
-    "platform": "x86_64-pc-linux-gnu",
-    "image": "sha256:16b79c344a57901f34a4c81039da9233578a76da13c1f8f2e4d24a70ff0e421e",
-    "env_version": "2026.10.4"
+  "schema": "omicstat.module_lock.v2",
+  "shared_runtime": {
+    "files": 67,
+    "fingerprint": "8d763d0600c0add71035c7fbb29ff506e2b0a000822891235f4abc79012d4568",
+    "lane": "R"
   }
 }

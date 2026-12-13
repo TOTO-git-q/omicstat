@@ -1,55 +1,46 @@
 ---
 name: omicstat-ddct
-description: >
-  Normalize technical qPCR Ct wells within biological units, then calculate delta-delta-Ct and relative
-  expression with an explicit stable reference and calibrator. Optional biological Welch or paired t
-  inference acts on delta-Ct, with reversed back-transformed fold intervals. Candidate development only.
+description: Normalize qPCR Ct values per biological unit to a validated reference gene and calibrator group with prespecified delta-delta-Ct and optional Welch or paired t tests.
+modality: [bench_stats]
+lane: R
+empirical_hits: 47
 ---
-# omicstat-ddct
+## When to Use / Do Not Use
+- Use: long-format Ct values with biological unit, technical well, gene and group, with a validated reference gene.
+- Use: fold change of target genes against a prespecified calibrator group.
+- Do not use: undetermined or over-limit Ct values (they are refused, not imputed).
+- Do not use: a group comparison of arbitrary endpoints (use `omicstat-groupcompare`).
 
-## When to use / when not
-Use for a declared equal-efficiency, near-doubling qPCR assay and one validated reference gene.
-Use drc-calibrate for standard-curve inverse concentration; use lme4-lmm for complex adjusted/repeated designs.
-No efficiency-corrected Pfaffl calculation, automatic reference selection or undetermined-Ct imputation.
+## Canonical Pipeline Position
+`(start)` --(Ct file and assay validation JSON)--> **omicstat-ddct** --(delta-Ct per unit)--> `omicstat-groupcompare`
+Pipelines: `CP-011-bench_stats-core`
 
-## Input requirements
-Long Ct CSV with explicit --unit-col biological identity and --well-col technical identity. All assay,
-group, unit and well identities are mandatory. --ct-max is the declared detection limit; Ct must be finite,
-positive and detected. --well-layout separate averages target/reference wells separately; same requires
-exact matching well IDs and averages within-well delta-Ct. All requested genes must occur in every unit/group.
---assay-validation is a JSON declaration with schema omicstat.qpcr-assay.v1, target_genes, reference_gene,
-equal_efficiency_confirmed, near_two_amplification_confirmed, reference_stability_confirmed, source and basis.
-All three confirmations must be true. This records the user's validation claim; it does not measure efficiency.
+## Key Parameters & Empirical Defaults
+| Flag | Default | Empirical consensus | Guidance |
+|---|---|---|---|
+| `--target-genes` | required | - | prespecified comma-separated target genes |
+| `--reference-gene` | required | gapdh (5) | validated stable reference; state it, do not copy the majority |
+| `--reference-group` | required | - | prespecified calibrator group |
+| `--unit-col` / `--well-col` | required | - | biological unit and technical well identity |
+| `--design` | required | - | independent or paired |
+| `--inference` | required | - | descriptive, welch or paired-t on delta-Ct |
+| `--ct-max` | required | - | assay detection limit; Ct above it is refused |
+| `--assay-validation` | required | - | JSON declaring near-equal efficiency and a stable reference |
+| `--adjust` / `--family-size` | required | - | multiplicity across target-versus-calibrator comparisons |
 
-## Run
-Prepare the exact source fixture with tests/prepare_acceptance.py, then use tests/acceptance.json flags.
-All scientific choices are required; --development-mode only permits candidate execution. This module
-is excluded from accepted MCP routing. --spec replays the resolved parameters into another empty output.
-See references/parameters.md for every flag and tests/livak_source.json for source-transcription limitations.
+## Minimal Calling Example
+```json
+{"module": "omicstat-ddct", "engine": "container", "args": {"input": "/workspace/ct_long.csv", "ct-col": "ct", "gene-col": "gene", "group-col": "group", "unit-col": "unit", "well-col": "well", "well-layout": "separate", "target-genes": "c-myc", "reference-gene": "GAPDH", "reference-group": "Brain", "group-order": "Brain,Kidney", "design": "independent", "inference": "descriptive", "ct-max": 40, "assay-validation": "/workspace/assay.json", "adjust": "none", "family-size": 1, "ci-level": 0.95, "display": "bar", "journal": "nature", "seed": 20260925, "development-mode": true}}
+```
 
-## What gets produced
-Biological-unit Ct means, delta-Ct, delta-delta-Ct, fold changes and technical-well counts; group summaries;
-when requested, biological test and mean delta-delta-Ct effect tables with fold-transformed marginal CIs.
-Two shared biological-point plots per target show delta-Ct cycles and relative expression. Typed candidate
-handoff, validated StudyContract hash, assay JSON/input hashes, engine warning log and candidate Methods draft.
+## Guardrails & Refusals
+- `OS_MODULE_UNSEALED`: `--development-mode` is not given.
+- `OS_INVALID_DESIGN`: a group with a single biological unit, or columns that are not distinct.
+- `OS_INVALID_INPUT`: undetermined, nonpositive or over-limit Ct values.
+- `OS_MISSING_PARAMETER`: a required declaration such as the unit column is absent.
+- Trap: counting technical wells as replicates; the biological unit is the replicate.
 
-## Reading the results
-Fold is 2^(-delta-delta-Ct). Group fold_geometric transforms mean delta-Ct; fold_arithmetic averages
-individual transformed values, and they generally differ. Neither technical well count nor a technical-SD
-range is biological replication. Per-unit technical ranges hold the calibrator mean constant and reproduce
-only the original descriptive convention; they are not confidence intervals. Biological CIs include the
-calibrator uncertainty via Welch/paired t on delta-Ct; their transformed endpoints are reversed.
-All target/calibrator tests share the declared multiplicity family. CIs remain marginal, not simultaneous.
-
-## When a QC rule fires
-DDC-01 blocks candidate publication; DDC-02 reminds that assay validation is supplied evidence;
-DDC-03 identifies descriptive-only output. Design/identity/detection violations stop, without row deletion.
-
-## Known limitations
-One reference gene, complete paired designs only, no efficiency estimation or multiple-plate correction.
-Original Livak Table1 represents technical replicates and is tested only descriptively, not as n=6 biology.
-Reference-group individual fold points share a calibration mean; they are not independent calibrator estimates.
-Owner scientific decisions, immutable-image exec and owner visual review remain pending.
-
-## Reference files
-method-basis.md, parameters.md, qc-rules.md, reporting-templates.md, troubleshooting.md and tests/livak_source.json.
+## Outputs & Figures
+- `tables/biological_units.csv`: delta-Ct per biological unit and gene.
+- `tables/summary.csv`: fold change and interval per target gene and group.
+- Figures: delta-Ct points per target gene, fold-change plot per target gene.

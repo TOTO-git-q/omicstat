@@ -6,6 +6,7 @@
   "entry": "scripts/run_survival_expr.R",
   "version": "0.1.0",
   "qc_prefix": "SRV",
+  "primary_package": "survival",
   "engine_packages": [
     "survival"
   ],
@@ -530,6 +531,5 @@
     "timeout_seconds": 1500,
     "max_piecewise_cuts": 10,
     "max_competing_event_types": 20
-  },
-  "lane_image": "omicstat-r:2026.10.4"
+  }
 }

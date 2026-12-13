@@ -1,40 +1,46 @@
 ---
 name: limma-voom
-description: "Run limma-voom differential expression on raw bulk RNA-seq counts and produce a feature table, volcano, MD, voom mean-variance and sample MDS figures, and a filled Methods/Results draft. Use for one target-vs-reference RNA-seq contrast (further condition groups stay in the model) with optional fixed-effect covariates; Chinese triggers: 差异表达, RNA测序, voom. NOT for normalized array intensities (use limma-array); NOT for repeated correlated units (use limma-dupcor)."
+description: Test one prespecified two-group contrast on raw bulk RNA-seq counts with voom precision weights and limma empirical Bayes moderated t statistics.
+modality: [bulk_rnaseq]
+lane: R
+empirical_hits: 59
 ---
+## When to Use / Do Not Use
+- Use: raw integer counts with a linear-model design and one prespecified target-vs-reference contrast.
+- Use: noisy samples where explicit sample quality weights are wanted (`--sample-weights`).
+- Do not use: a repeated-measures design with a subject block (use `limma-dupcor`).
+- Do not use: already normalized log2 microarray values (use `limma-array`).
 
-## When to use / when not
+## Canonical Pipeline Position
+`deseq2-qc` --(count_matrix, sample_table)--> **limma-voom** --(feature_table)--> report
+Pipelines: `CP-006-bulk_rnaseq-core`
 
-Use for one target-versus-reference comparison of bulk RNA-seq counts. The condition may have more than two groups (as in the RNAseq123 workflow: Basal, LP, ML plus lane): the compared pair is one coefficient of `~ covariates + condition` and the other groups remain in the model. For normalized log2 microarrays use `limma-array`; for repeated measures use `limma-dupcor`.
+## Key Parameters & Empirical Defaults
+| Flag | Default | Empirical consensus | Guidance |
+|---|---|---|---|
+| `--reference` / `--target` | required | - | levels of `--condition`; fix before seeing results |
+| `--covariates` | none | - | fixed-effect factors, e.g. batch |
+| `--interface` | voomLmFit | - | legacy reproduces voom plus lmFit |
+| `--sample-weights` | off | voomwithqualityweights (2) | estimates sample quality weights |
+| `--min-count` | 10 | - | filterByExpr minimum count |
+| `--alpha` | 0.05 | padj 0.05 (15) | BH level of the reported calls |
+| `--min-effect-fc` | 1 | - | linear fold change above 1 tests a minimum effect with treat |
 
-## Input requirements
+## Minimal Calling Example
+```json
+{"module": "limma-voom", "engine": "container", "args": {"from-run": "<outdir of the deseq2-qc run>", "reference": "control", "target": "treated"}}
+```
 
-A raw nonnegative integer feature-by-sample count CSV/TSV and a sample table with `sample` and `condition` columns are required. There must be at least two samples per compared group, a full-rank design and at least two residual degrees of freedom. `--from-run` accepts a verified `count_matrix` and `sample_table` handoff.
+## Guardrails & Refusals
+- `OS_INVALID_INPUT`: counts are not nonnegative integers, or fewer than 100 features support the voom trend.
+- `OS_QC_BLOCKER`: fewer than 100 genes remain after filterByExpr.
+- `OS_INVALID_RESULT`: sample quality weights were requested but not returned for every sample.
+- `OS_MISSING_PARAMETER`: neither `--counts` with `--samples` nor `--from-run` is given.
+- Trap: filtering by fold change after testing; use `--min-effect-fc` to test against a minimum effect.
 
-## Run
-
-`Rscript scripts/run_limma_voom.R --counts counts.csv --samples samples.csv --reference control --target treated --outdir run`
-
-### Via MCP
-
-Select `limma-voom` with those same arguments. `--help` lists every option; the ones that matter most are `--interface`, `--sample-weights`, `--min-effect-fc` and `--display-lfc-filter`. See `references/parameters.md` for all flag defaults and fixed arguments.
-
-## What gets produced
-
-`tables/feature_table.csv` is the complete canonical table; `tables/limma_full.csv` has the full limma columns. `tables/direction_summary.csv` gives Down/NotSig/Up. `figures/volcano.*` and `figures/md.*` are the DE figures; `figures/voom_trend.*` (with `tables/voom_trend_points.csv`) is the voom mean-variance trend and `figures/mds.*` (with `tables/mds_coordinates.csv`) the sample MDS of filtered TMM log2 CPM (plotMDS, top 500, pairwise). `draft/methods_results.md` reports every setting of the actual run (edgeR version, filterByExpr thresholds used, TMM factors, interface and adaptive span, sample weights, eBayes/treat settings and prior df) and ends with figure legends. `qc/qc_results.csv`, `results/limma_results.json`, and `objects/handoff.json` record interpretation and provenance.
-
-## Reading the results
-
-BH adjusted P values test zero effect unless a minimum effect was prespecified with `--min-effect-fc`; that option invokes `treat`. A display-only filter never changes the full table or adjusted P values. The hand-off carries the MArrayLM fit, the EList with its precision weights, the voom log-CPM expression matrix, the sample table and a ranked list of moderated t (treat t with `--min-effect-fc`). See the report template.
-
-## When a QC rule fires
-
-`LV-01..LV-05` cover limited replication, too few retained features, invalid adjusted P values, nonfinite effects, and all-significant results. Input and design blockers stop fitting. See `references/qc-rules.md`.
-
-## Known limitations
-
-The `voomLmFit` call set is proposed for owner confirmation after the locked edgeR 4.10.5 help export. The legacy interface is only for reproduction. The sample weight switch uses the sample-specific variance model; grouped or covariate sample-weight models are pending a separate input contract.
-
-## Reference files
-
-`method-basis.md` records L1 evidence; `parameters.md` documents flags and fixed calls; `qc-rules.md` gives QC sources; `reporting-templates.md` is filled by the engine; `troubleshooting.md` maps typed errors to fixes.
+## Outputs & Figures
+- `tables/feature_table.csv`: one row per tested feature (log2fc, pvalue, padj).
+- `tables/limma_full.csv`: full limma table with moderated t statistics.
+- `tables/direction_summary.csv`: counts of up, down and not significant features.
+- `qc/qc_results.csv`: replicate, filter and design rules.
+- Figures: volcano, MD plot, voom mean-variance trend, MDS.

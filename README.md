@@ -8,6 +8,12 @@ omicstat does **not** invent statistics. It runs the package the way its authors
 
 ---
 
+## December 2026 kernel update
+
+This source release introduces the v2 MCP kernel, a single module registry, and an explicit pipeline dependency graph. The v2 module lock distinguishes blocking code, runtime and golden-manifest checks from advisory documentation drift. See [the MCP guide](mcp/README.md) and the [module registry](skills/omicstat/registry.json) for current routes.
+
+This is the public source distribution, not a copy of a running deployment. It excludes private workspaces and lab data. The December environment overlay is a candidate, not the default pinned runtime. Export-only path redactions in two validation-status files are reflected in their public seals; executable code and golden baselines were not regenerated for those redactions.
+
 ## What a module guarantees
 
 | Lock | What it means |

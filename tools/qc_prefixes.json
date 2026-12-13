@@ -88,6 +88,11 @@
     "dropletutils-emptydrops": "EDP",
     "omicstat-samplesize": "SSZ",
     "omicstat-agreement": "OAG",
-    "proc-roc": "ROC"
+    "proc-roc": "ROC",
+    "omicstat-intensity-diff": "IDF",
+    "scdblfinder-doublets": "SDF",
+    "decontx-ambient": "DCX",
+    "chipseeker-chromatin": "CSC",
+    "spatial-deconv": "SPD"
   }
 }

@@ -1,26 +1,28 @@
 co_pkg_version <- function(p) as.character(utils::packageVersion(p))
 
 # Software and annotation releases that determine the result (PACK W, F3).
-co_software <- function(simplify, custom = FALSE) {
-  om <- AnnotationDbi::metadata(org.Hs.eg.db::org.Hs.eg.db)
+co_software <- function(simplify, custom = FALSE, orgdb) {
+  om <- AnnotationDbi::metadata(orgdb$db)
+  pkgv <- stats::setNames(list(co_pkg_version(orgdb$pkg)), orgdb$pkg)
   mv <- function(m, k) as.character(m$value[match(k, m$name)])
   if (isTRUE(custom))
-    return(list(clusterProfiler = co_pkg_version("clusterProfiler"), enrichment_function = "clusterProfiler::enricher",
+    return(c(list(clusterProfiler = co_pkg_version("clusterProfiler"), enrichment_function = "clusterProfiler::enricher",
                 enrichit = co_pkg_version("enrichit"), ora_engine = "enrichit::ora_gson",
-                gene_sets = "user-supplied GMT (provenance/user_gene_sets.json)",
-                org.Hs.eg.db = co_pkg_version("org.Hs.eg.db"), orgdb_use = "symbol display table only",
-                orgdb_entrez_source_date = mv(om, "EGSOURCEDATE"), AnnotationDbi = co_pkg_version("AnnotationDbi")))
+                gene_sets = "user-supplied GMT (provenance/user_gene_sets.json)"),
+                pkgv, list(orgdb_use = "symbol display table only",
+                orgdb_entrez_source_date = mv(om, "EGSOURCEDATE"), AnnotationDbi = co_pkg_version("AnnotationDbi"))))
   gm <- AnnotationDbi::metadata(GO.db::GO.db)
-  s <- list(clusterProfiler = co_pkg_version("clusterProfiler"), enrichment_function = "clusterProfiler::enrichGO",
+  s <- c(list(clusterProfiler = co_pkg_version("clusterProfiler"), enrichment_function = "clusterProfiler::enrichGO",
             enrichit = co_pkg_version("enrichit"), ora_engine = "enrichit::ora_gson",
-            GO.db = co_pkg_version("GO.db"), GO_source_date = mv(gm, "GOSOURCEDATE"), GO_source_url = mv(gm, "GOSOURCEURL"),
-            org.Hs.eg.db = co_pkg_version("org.Hs.eg.db"), orgdb_entrez_source_date = mv(om, "EGSOURCEDATE"),
-            orgdb_go_source_date = mv(om, "GOSOURCEDATE"), AnnotationDbi = co_pkg_version("AnnotationDbi"))
+            GO.db = co_pkg_version("GO.db"), GO_source_date = mv(gm, "GOSOURCEDATE"), GO_source_url = mv(gm, "GOSOURCEURL")),
+         pkgv,
+         list(orgdb_entrez_source_date = mv(om, "EGSOURCEDATE"),
+            orgdb_go_source_date = mv(om, "GOSOURCEDATE"), AnnotationDbi = co_pkg_version("AnnotationDbi")))
   if (isTRUE(simplify)) s <- c(s, list(simplify_function = "clusterProfiler::simplify", GOSemSim = co_pkg_version("GOSemSim")))
   s
 }
 
-co_render <- function(r, x, a, ref) {
+co_render <- function(r, x, a, ref, orgdb) {
   custom <- identical(a$database, "custom")
   dbl <- if (custom) ref$label else paste("GO", a$ontology)
   tab <- os_enrich_canonical(r$raw, database = dbl)
@@ -76,7 +78,7 @@ co_render <- function(r, x, a, ref) {
                             pvalueCutoff_compute = 1, qvalueCutoff_compute = 1, fdr_alpha = a$alpha,
                             symbol_mapping = list(n_genes = nrow(r$symbols), n_mapped = n_sym, key_type = a[["key-type"]],
                                                   mapper = "enrichit::EXTID2NAME (the setReadable mapping)"),
-                            simplify = simp_info, software = co_software(a$simplify, custom),
+                            simplify = simp_info, software = co_software(a$simplify, custom, orgdb),
                             refdata = ref), file.path(a$outdir, "results", "clusterprofiler_ora_results.json"),
                        auto_unbox = TRUE, pretty = TRUE, null = "null", na = "null", digits = I(15))
   list(table = p, families = fam_path, symbols = sym_path, readable = readable_path,
@@ -91,10 +93,10 @@ co_family_caption <- function(fam, pool) {
                        fam$n_effective_background), collapse = "; "), ".")
 }
 
-co_draft <- function(r, x, a, qc, render, module_dir) {
+co_draft <- function(r, x, a, qc, render, module_dir, orgdb) {
   t <- os_read_templates(file.path(module_dir, "references", "reporting-templates.md"))
-  if (identical(a$database, "custom")) return(co_draft_custom(r, x, a, render, t))
-  sw <- co_software(a$simplify)
+  if (identical(a$database, "custom")) return(co_draft_custom(r, x, a, render, t, orgdb))
+  sw <- co_software(a$simplify, FALSE, orgdb)
   fam <- r$families
   fams_txt <- paste(sprintf("%s: %d input genes of a %d-gene background", sub("^GO ", "", fam$test_family),
                             fam$n_effective_input, fam$n_effective_background), collapse = "; ")
@@ -118,7 +120,7 @@ co_draft <- function(r, x, a, qc, render, module_dir) {
             tested = nrow(r$raw), alpha = a$alpha, sig = sig,
             min_size = a[["min-size"]], max_size = a[["max-size"]],
             cp_version = sw$clusterProfiler, enrichit_version = sw$enrichit, godb_version = sw$GO.db,
-            go_date = sw$GO_source_date, annotation_version = sw$org.Hs.eg.db, eg_date = sw$orgdb_entrez_source_date,
+            go_date = sw$GO_source_date, orgdb_package = orgdb$pkg, annotation_version = sw[[orgdb$pkg]], eg_date = sw$orgdb_entrez_source_date,
             org_go_date = sw$orgdb_go_source_date, n_symbol = render$n_symbol_mapped)
   simp_text <- if (!a$simplify) "No term simplification was applied." else sprintf(paste0(
     "For display, redundant terms were summarised with clusterProfiler::simplify (Wang semantic similarity, GOSemSim %s, cutoff 0.7%s): ",
@@ -135,15 +137,15 @@ co_draft <- function(r, x, a, qc, render, module_dir) {
 
 # --database custom: user-supplied gene sets (template methods_custom). The
 # gene-set provenance sentence is inserted by os_user_genesets_draft().
-co_draft_custom <- function(r, x, a, render, t) {
-  sw <- co_software(FALSE, TRUE)
+co_draft_custom <- function(r, x, a, render, t, orgdb) {
+  sw <- co_software(FALSE, TRUE, orgdb)
   fam <- r$families
   v <- list(label = fam$test_family, key_type = a[["key-type"]], rule = x$origin, candidate = r$n_candidate,
             annotated = r$n_mapped_background, input = r$n_input, annotated_input = r$n_mapped_input,
             effective_input = fam$n_effective_input, effective_background = fam$n_effective_background,
             min_size = a[["min-size"]], max_size = a[["max-size"]], tested = nrow(r$raw), alpha = a$alpha,
             sig = sum(!is.na(r$raw$p.adjust) & r$raw$p.adjust < a$alpha),
-            cp_version = sw$clusterProfiler, enrichit_version = sw$enrichit, annotation_version = sw$org.Hs.eg.db,
+            cp_version = sw$clusterProfiler, enrichit_version = sw$enrichit, orgdb_package = orgdb$pkg, annotation_version = sw[[orgdb$pkg]],
             n_symbol = render$n_symbol_mapped)
   os_write_text(c("# Methods", "", os_fill_template(t$methods_custom, v), "", "# Results", "",
                   os_fill_template(t$results_custom, v),

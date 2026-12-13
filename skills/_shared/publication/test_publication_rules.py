@@ -12,14 +12,14 @@ ROOT = Path(__file__).resolve().parent
 UNIVERSAL = ROOT / "universal_rules_v1.json"
 MODULES = ROOT / "module_rules_v1.json"
 # Each module is added here at its S5 install step together with its
-# module_rules_v1.json record.  The set is read from the router's section 1
+# module_rules_v1.json record.  The set is read from the router's routing
 # table (skills/omicstat/SKILL.md), the suite's ONE module registry: every
 # installed module needs exactly one publication record.
 def _router_modules() -> set[str]:
     import re
     router = Path(__file__).resolve().parents[2] / "omicstat" / "SKILL.md"
     text = router.read_text(encoding="utf-8")
-    sec = text.split("## 1. Routing table", 1)[1].split("\n## ", 1)[0]
+    sec = re.search(r"^## [0-9]+[.] Routing table\n(.*?)(?=^## |\Z)", text, flags=re.M | re.S).group(1)
     return set(re.findall(r"^\|[^|]*\|\s*`([a-z0-9-]+)`\s*\|", sec, flags=re.M))
 
 

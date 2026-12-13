@@ -6,6 +6,7 @@
   "entry": "scripts/run_wgcna_network.R",
   "version": "1.1.0",
   "qc_prefix": "WG",
+  "primary_package": "WGCNA",
   "engine_packages": [
     "WGCNA"
   ],
@@ -149,9 +150,9 @@
     },
     {
       "flag": "--network-type",
-      "default": "required",
-      "source": "explicit required CLI declaration",
-      "required": true,
+      "default": "signed",
+      "source": "legacy calls_registry.flag_defaults",
+      "required": false,
       "type_label": "unsigned|signed|signed hybrid",
       "role": "scientific"
     },

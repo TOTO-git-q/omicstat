@@ -6,6 +6,7 @@
   "entry": "scripts/run_emmeans_contrast.R",
   "version": "0.1.0",
   "qc_prefix": "EMM",
+  "primary_package": "emmeans",
   "engine_packages": [
     "emmeans"
   ],
@@ -188,6 +189,5 @@
       "note": "Owner accepted execution on 2026-10-20. Search terms have no screened corpus or curated evidence yet; no scientific default is inferred."
     }
   },
-  "ported_from": "TOTO-git-q/medstat@12292d020ef4a8575a3a1db880b81786ee3547fa:skills/longitudinal-change/scripts/longitudinal_core.R",
-  "lane_image": "omicstat-r:2026.10.4"
+  "ported_from": "TOTO-git-q/medstat@12292d020ef4a8575a3a1db880b81786ee3547fa:skills/longitudinal-change/scripts/longitudinal_core.R"
 }
